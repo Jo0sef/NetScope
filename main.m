@@ -45,7 +45,7 @@ static NSDictionary *ArExact(void) {
             @"Enter a host first.": @"اكتب العنوان أولاً.", @"Checking…": @"جاري الفحص…", @"Scanning common ports…": @"جاري فحص المنافذ الشائعة…",
             @"No open ports found.": @"لا توجد منافذ مفتوحة.", @"Could not resolve host.": @"تعذر الوصول للعنوان.", @"No internet connection.": @"لا يوجد اتصال بالإنترنت.",
             @"Appearance": @"المظهر", @"Automatic": @"تلقائي", @"Light": @"فاتح", @"Black": @"أسود", @"Color theme": @"لون التطبيق", @"Language": @"اللغة",
-            @"Developer": @"المطور", @"Clear history and names": @"مسح السجل والأسماء",
+            @"Developer": @"المطور", @"App updates": @"تحديثات التطبيق", @"Check for app update": @"دوّر على تحديث للتطبيق", @"Notify me of new versions": @"نبّهني بالإصدارات الجديدة", @"Checking for updates": @"بدوّر على تحديث", @"Update available": @"فيه تحديث جديد", @"Later": @"بعدين", @"Open release page": @"افتح صفحة الإصدار", @"You have the latest version.": @"إنت على آخر إصدار.", @"Could not reach GitHub. Try again later.": @"معرفتش أوصل لـ GitHub. جرّب تاني بعدين.", @"No iPhone release found.": @"مفيش إصدار للآيفون لقيته.", @"not checked yet": @"لسه مفحصش", @"up to date": @"محدّث", @"Clear history and names": @"مسح السجل والأسماء",
             @"This iPhone": @"هذا الآيفون", @"Router": @"راوتر", @"Smart TV": @"تلفزيون ذكي", @"Chromecast / Cast": @"كروم كاست", @"Android phone": @"موبايل أندرويد",
             @"Windows PC": @"كمبيوتر ويندوز", @"Smart speaker": @"سماعة ذكية", @"Printer": @"طابعة", @"Apple TV / AirPlay": @"Apple TV / AirPlay",
             @"iPhone / iPad": @"آيفون / آيباد", @"IP camera": @"كاميرا مراقبة", @"Computer / NAS": @"كمبيوتر / NAS", @"Server / Linux": @"سيرفر / لينكس",
@@ -56,7 +56,7 @@ static NSDictionary *ArExact(void) {
     return d;
 }
 static NSArray *ArFrags(void) {
-    return @[ @[ @"Wi-Fi  ·  my IP ", @"واي فاي  ·  عنوان جهازي " ], @[ @"  ·  subnet ", @"  ·  القناع " ],
+    return @[ @[ @"Last check: ", @"آخر فحص: " ], @[ @"new version ", @"إصدار جديد " ], @[ @"Update available: ", @"تحديث متاح: " ], @[ @"up to date", @"محدّث" ], @[ @"Wi-Fi  ·  my IP ", @"واي فاي  ·  عنوان جهازي " ], @[ @"  ·  subnet ", @"  ·  القناع " ],
               @[ @"Open ports: ", @"المنافذ المفتوحة: " ], @[ @"WhatsApp username: ", @"يوزر الواتساب: " ],
               @[ @"Download failed: ", @"فشل التحميل: " ], @[ @"Upload failed: ", @"فشل الرفع: " ], @[ @"no server reachable", @"مفيش سيرفر متاح" ], @[ @"Done · ", @"تم · " ], @[ @"Unknown", @"غير معروف" ], @[ @"This iPhone", @"هذا الآيفون" ], @[ @"Windows PC", @"كمبيوتر ويندوز" ],
               @[ @"Smart speaker", @"سماعة ذكية" ], @[ @"Smart TV", @"تلفزيون ذكي" ], @[ @"Computer / NAS", @"كمبيوتر / NAS" ],
@@ -69,9 +69,9 @@ static NSString *T(NSString *s) {
     NSString *hit = ArExact()[tr];
     if (hit) { NSRange r = [s rangeOfString:tr]; return [NSString stringWithFormat:@"%@%@%@", [s substringToIndex:r.location], hit, [s substringFromIndex:r.location + r.length]]; }
     if ([s hasPrefix:@"NetScope 1."]) {
-        return @"NetScope 1.7\nبيدوّر على الأجهزة المتصلة بالواي فاي بالـ ping وفحص المنافذ وBonjour، وبيقيس السرعة عن طريق Cloudflare. آبل مش بتسمح للتطبيقات بقراءة عناوين MAC، فنوع الجهاز بيتخمن من الاسم والمنافذ المفتوحة. كل حاجة بتشتغل على موبايلك ومفيش حاجة بتترفع.";
+        return @"NetScope 1.8.3\nبيدوّر على الأجهزة المتصلة بالواي فاي بالـ ping وفحص المنافذ وBonjour، وبيقيس السرعة عن طريق Cloudflare. آبل مش بتسمح للتطبيقات بقراءة عناوين MAC، فنوع الجهاز بيتخمن من الاسم والمنافذ المفتوحة. كل حاجة بتشتغل على موبايلك ومفيش حاجة بتترفع.";
     }
-    if ([s containsString:@"·"] || [s hasPrefix:@"Open ports"] || [s hasPrefix:@"WhatsApp username"] || [s hasPrefix:@"Download failed"] || [s hasPrefix:@"Upload failed"]) {
+    if ([s containsString:@"·"] || [s hasPrefix:@"Open ports"] || [s hasPrefix:@"Last check"] || [s hasPrefix:@"Update available:"] || [s hasPrefix:@"WhatsApp username"] || [s hasPrefix:@"Download failed"] || [s hasPrefix:@"Upload failed"]) {
         NSString *o = s;
         for (NSArray *f in ArFrags()) o = [o stringByReplacingOccurrencesOfString:f[0] withString:f[1]];
         return o;
@@ -1034,7 +1034,7 @@ static NSDictionary<NSNumber *, NSString *> *PortNames(void) {
 - (NSArray *)pingURLs { return @[ @"https://www.gstatic.com/generate_204", @"https://speed.cloudflare.com/__down?bytes=0", @"https://cachefly.cachefly.net/10mb.test" ]; }
 // download servers: url, host label. Chunked URLs restart when a transfer finishes.
 - (NSArray *)dlServers {
-    return @[ @[ @"https://speed.cloudflare.com/__down?bytes=25000000", @"Cloudflare" ],
+    return @[ @[ @"https://speed.cloudflare.com/__down?bytes=100000000", @"Cloudflare" ],
               @[ @"https://cachefly.cachefly.net/10mb.test", @"CacheFly" ],
               @[ @"https://ash-speed.hetzner.com/100MB.bin", @"Hetzner" ],
               @[ @"https://download.thinkbroadband.com/10MB.zip", @"ThinkBroadband" ] ];
@@ -1176,7 +1176,7 @@ static NSDictionary<NSNumber *, NSString *> *PortNames(void) {
 }
 - (void)upload:(NSInteger)idx {
     NSArray *servers = [self ulServers];
-    if (idx >= (NSInteger)servers.count) { self.ulErr = @"Upload failed: no server reachable"; [self finish:0]; return; }
+    if (idx >= (NSInteger)servers.count) { self.ulErr = [NSString stringWithFormat:@"Upload failed: %@", @"no server reachable"]; [self finish:0]; return; }
     self.onPhase(@"Upload");
     self.errText = nil;
     if (!self.upData) self.upData = [NSMutableData dataWithLength:8 * 1024 * 1024];
@@ -1449,18 +1449,76 @@ static NSDictionary<NSNumber *, NSString *> *PortNames(void) {
 }
 @end
 
+#pragma mark - App updates (GitHub releases)
+
+static NSString *const UpdKeyChk = @"appupdchk", *const UpdKeyRes = @"appupdres", *const UpdKeyShown = @"appupdshown", *const UpdKeyVer = @"appupdver", *const UpdKeyAuto = @"autoappupd";
+
+static NSArray<NSNumber *> *VerParts(NSString *v) {
+    NSMutableArray *a = [NSMutableArray array];
+    for (NSString *p in [[v stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"vV "]] componentsSeparatedByString:@"."]) [a addObject:@(p.integerValue)];
+    while (a.count < 3) [a addObject:@0];
+    return a;
+}
+static BOOL VerNewer(NSString *a, NSString *b) {
+    NSArray *x = VerParts(a), *y = VerParts(b);
+    for (int i = 0; i < 3; i++) { NSInteger p = [x[i] integerValue], q = [y[i] integerValue]; if (p != q) return p > q; }
+    return NO;
+}
+static NSString *AppVersion(void) { return [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"0"; }
+
+// Calls done(version, url, error) on the main queue. version is nil when nothing newer exists; error is set when GitHub can't be reached or no iPhone release exists.
+static void CheckForUpdate(void (^done)(NSString *ver, NSString *url, NSString *err)) {
+    NSMutableURLRequest *rq = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:@"https://api.github.com/repos/Jo0sef/NetScope/releases?per_page=30"]];
+    [rq setValue:@"application/vnd.github+json" forHTTPHeaderField:@"Accept"];
+    [rq setTimeoutInterval:15];
+    [[[NSURLSession sharedSession] dataTaskWithRequest:rq completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) {
+        NSString *bestVer = nil, *bestURL = nil, *err = nil;
+        id j = d ? [NSJSONSerialization JSONObjectWithData:d options:0 error:nil] : nil;
+        if (![j isKindOfClass:NSArray.class]) err = @"Could not reach GitHub. Try again later.";
+        else {
+            for (NSDictionary *rel in j) {
+                if (![rel isKindOfClass:NSDictionary.class] || [rel[@"prerelease"] boolValue] || [rel[@"draft"] boolValue]) continue;
+                BOOL hasIpa = NO;
+                for (NSDictionary *as in rel[@"assets"]) if ([[(NSString *)as[@"name"] lowercaseString] hasSuffix:@".ipa"]) hasIpa = YES;
+                NSString *tag = rel[@"tag_name"];
+                if (!hasIpa || !tag.length) continue;
+                if (!bestVer || VerNewer(tag, bestVer)) { bestVer = tag; bestURL = rel[@"html_url"]; }
+            }
+            if (!bestVer) err = @"No iPhone release found.";
+        }
+        NSString *ver = (bestVer && VerNewer(bestVer, AppVersion())) ? [bestVer stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"vV "]] : nil;
+        dispatch_async(dispatch_get_main_queue(), ^{ done(ver, ver ? (bestURL ?: @"https://github.com/Jo0sef/NetScope/releases") : nil, err); });
+    }] resume];
+}
+
+static UIViewController *TopVC(UIWindow *w) {
+    UIViewController *v = w.rootViewController;
+    while (v.presentedViewController) v = v.presentedViewController;
+    return v;
+}
+static void ShowUpdateAlert(UIViewController *host, NSString *ver, NSString *url) {
+    NSString *fmt = IsAr() ? @"الإصدار %@ متاح (إنت على %@). iOS مش بيسمح بالتثبيت التلقائي: افتح صفحة الإصدار، نزّل ملف الـ ipa وثبّته بنفس الطريقة اللي ثبّت بيها التطبيق." : @"Version %@ is available (you have %@). iOS cannot install it by itself: open the release page, download the .ipa and install it the same way you installed the app.";
+    UIAlertController *al = [UIAlertController alertControllerWithTitle:T(@"Update available") message:[NSString stringWithFormat:fmt, ver, AppVersion()] preferredStyle:UIAlertControllerStyleAlert];
+    [al addAction:[UIAlertAction actionWithTitle:T(@"Open release page") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        NSURL *u = [NSURL URLWithString:url]; if (u) [UIApplication.sharedApplication openURL:u options:@{} completionHandler:nil];
+    }]];
+    [al addAction:[UIAlertAction actionWithTitle:T(@"Later") style:UIAlertActionStyleCancel handler:nil]];
+    [host presentViewController:al animated:YES completion:nil];
+}
+
 #pragma mark - Settings
 
 static NSArray<NSArray<NSString *> *> *DevLinks(void) {
     // title, url  (filled in when the developer sends his account links)
-    return @[ @[ @"Facebook", @"https://www.facebook.com/share/1BSuPxYGiZ/" ],
-              @[ @"Instagram", @"https://www.instagram.com/jo0seff" ],
+    return @[ @[ @"Facebook", @"https://www.facebook.com/share/1BSuPxYGiZ/?mibextid=wwXIfr" ],
+              @[ @"Instagram", @"https://www.instagram.com/jo0seff?dmpr=enE5d2hzdndibGth&utm_source=qr" ],
               @[ @"WhatsApp", @"copy:jo0seff" ] ];
 }
 
 @interface SettingsVC : BaseVC
 @property(nonatomic, strong) UISegmentedControl *appearance;
 @property(nonatomic, strong) UIStackView *accent;
+@property(nonatomic, strong) UILabel *updTitle, *updSub;
 @end
 @implementation SettingsVC
 - (void)viewDidLoad {
@@ -1496,8 +1554,20 @@ static NSArray<NSArray<NSString *> *> *DevLinks(void) {
     [lang addTarget:self action:@selector(langChanged:) forControlEvents:UIControlEventValueChanged];
     for (UIView *v in @[ t1, self.appearance, t2, self.accent, t3, lang ]) [g1.content addSubview:v];
     GlassView *g2 = [GlassView new]; g2.translatesAutoresizingMaskIntoConstraints = NO; [cv addSubview:g2];
-    UILabel *about = Label(@"NetScope 1.7\nFinds devices on your Wi-Fi using ping, TCP probes and Bonjour, and measures speed against Cloudflare. iOS does not let apps read MAC addresses, so device types are estimated from names and open ports. Everything runs on your phone, nothing is uploaded.", 13, UIFontWeightRegular, UIColor.secondaryLabelColor);
+    UILabel *about = Label(@"NetScope 1.8.3\nFinds devices on your Wi-Fi using ping, TCP probes and Bonjour, and measures speed against Cloudflare. iOS does not let apps read MAC addresses, so device types are estimated from names and open ports. Everything runs on your phone, nothing is uploaded.", 13, UIFontWeightRegular, UIColor.secondaryLabelColor);
     about.numberOfLines = 0; [g2.content addSubview:about];
+    GlassView *gU = [GlassView new]; gU.translatesAutoresizingMaskIntoConstraints = NO; [cv addSubview:gU];
+    UILabel *uh = Label(@"App updates", 16, UIFontWeightSemibold, nil);
+    self.updTitle = Label(@"Check for app update", 15, UIFontWeightMedium, Theme.accent);
+    self.updSub = Label(@"", 12, UIFontWeightRegular, UIColor.secondaryLabelColor); self.updSub.numberOfLines = 0;
+    UIButton *chk = [UIButton buttonWithType:UIButtonTypeCustom]; chk.translatesAutoresizingMaskIntoConstraints = NO;
+    [chk addTarget:self action:@selector(checkUpd) forControlEvents:UIControlEventTouchUpInside];
+    UILabel *nl = Label(@"Notify me of new versions", 15, UIFontWeightRegular, nil);
+    UISwitch *sw = [UISwitch new]; sw.translatesAutoresizingMaskIntoConstraints = NO;
+    sw.on = ![[NSUserDefaults standardUserDefaults] objectForKey:UpdKeyAuto] || [[NSUserDefaults standardUserDefaults] boolForKey:UpdKeyAuto];
+    [sw addTarget:self action:@selector(autoUpdChanged:) forControlEvents:UIControlEventValueChanged];
+    for (UIView *v in @[ uh, self.updTitle, self.updSub, chk, nl, sw ]) [gU.content addSubview:v];
+    [self refreshUpdSub];
     GlassView *g3 = [GlassView new]; g3.translatesAutoresizingMaskIntoConstraints = NO; [cv addSubview:g3];
     UILabel *dv = Label(@"Developer", 12, UIFontWeightMedium, UIColor.secondaryLabelColor);
     UILabel *dn = Label(@"Youssef elbaheriy", 20, UIFontWeightBold, nil);
@@ -1530,13 +1600,51 @@ static NSArray<NSArray<NSString *> *> *DevLinks(void) {
         [g2.topAnchor constraintEqualToAnchor:g1.bottomAnchor constant:12], [g2.leadingAnchor constraintEqualToAnchor:g1.leadingAnchor], [g2.trailingAnchor constraintEqualToAnchor:g1.trailingAnchor],
         [about.leadingAnchor constraintEqualToAnchor:g2.content.leadingAnchor constant:16], [about.trailingAnchor constraintEqualToAnchor:g2.content.trailingAnchor constant:-16],
         [about.topAnchor constraintEqualToAnchor:g2.content.topAnchor constant:16], [g2.content.bottomAnchor constraintEqualToAnchor:about.bottomAnchor constant:16],
-        [g3.topAnchor constraintEqualToAnchor:g2.bottomAnchor constant:12], [g3.leadingAnchor constraintEqualToAnchor:g1.leadingAnchor], [g3.trailingAnchor constraintEqualToAnchor:g1.trailingAnchor],
+        [gU.topAnchor constraintEqualToAnchor:g2.bottomAnchor constant:12], [gU.leadingAnchor constraintEqualToAnchor:g1.leadingAnchor], [gU.trailingAnchor constraintEqualToAnchor:g1.trailingAnchor],
+        [uh.leadingAnchor constraintEqualToAnchor:gU.content.leadingAnchor constant:16], [uh.topAnchor constraintEqualToAnchor:gU.content.topAnchor constant:16],
+        [self.updTitle.leadingAnchor constraintEqualToAnchor:uh.leadingAnchor], [self.updTitle.topAnchor constraintEqualToAnchor:uh.bottomAnchor constant:12],
+        [self.updSub.leadingAnchor constraintEqualToAnchor:uh.leadingAnchor], [self.updSub.trailingAnchor constraintEqualToAnchor:gU.content.trailingAnchor constant:-16], [self.updSub.topAnchor constraintEqualToAnchor:self.updTitle.bottomAnchor constant:2],
+        [chk.leadingAnchor constraintEqualToAnchor:gU.content.leadingAnchor], [chk.trailingAnchor constraintEqualToAnchor:gU.content.trailingAnchor], [chk.topAnchor constraintEqualToAnchor:self.updTitle.topAnchor constant:-6], [chk.bottomAnchor constraintEqualToAnchor:self.updSub.bottomAnchor constant:6],
+        [nl.leadingAnchor constraintEqualToAnchor:uh.leadingAnchor], [nl.centerYAnchor constraintEqualToAnchor:sw.centerYAnchor],
+        [sw.trailingAnchor constraintEqualToAnchor:gU.content.trailingAnchor constant:-16], [sw.topAnchor constraintEqualToAnchor:self.updSub.bottomAnchor constant:14],
+        [gU.content.bottomAnchor constraintEqualToAnchor:sw.bottomAnchor constant:14],
+        [g3.topAnchor constraintEqualToAnchor:gU.bottomAnchor constant:12], [g3.leadingAnchor constraintEqualToAnchor:g1.leadingAnchor], [g3.trailingAnchor constraintEqualToAnchor:g1.trailingAnchor],
         [dv.leadingAnchor constraintEqualToAnchor:g3.content.leadingAnchor constant:16], [dv.topAnchor constraintEqualToAnchor:g3.content.topAnchor constant:14],
         [dn.leadingAnchor constraintEqualToAnchor:dv.leadingAnchor], [dn.topAnchor constraintEqualToAnchor:dv.bottomAnchor constant:2],
         [ls.leadingAnchor constraintEqualToAnchor:g3.content.leadingAnchor constant:16], [ls.trailingAnchor constraintEqualToAnchor:g3.content.trailingAnchor constant:-16],
         [ls.topAnchor constraintEqualToAnchor:dn.bottomAnchor constant:(DevLinks().count ? 12 : 0)], [g3.content.bottomAnchor constraintEqualToAnchor:ls.bottomAnchor constant:16],
         [clr.topAnchor constraintEqualToAnchor:g3.bottomAnchor constant:12], [clr.leadingAnchor constraintEqualToAnchor:g1.leadingAnchor], [clr.trailingAnchor constraintEqualToAnchor:g1.trailingAnchor] ]];
 }
+- (void)refreshUpdSub {
+    NSUserDefaults *u = NSUserDefaults.standardUserDefaults;
+    double t = [u doubleForKey:UpdKeyChk];
+    if (t <= 0) { self.updSub.text = @"not checked yet"; return; }
+    NSDateFormatter *f = [NSDateFormatter new]; f.dateFormat = @"MMM d, HH:mm";
+    f.locale = [NSLocale localeWithLocaleIdentifier:IsAr() ? @"ar" : @"en_US"];
+    NSString *when = [f stringFromDate:[NSDate dateWithTimeIntervalSince1970:t]];
+    NSString *res = [u stringForKey:UpdKeyRes] ?: @"";
+    self.updSub.text = [NSString stringWithFormat:@"Last check: %@", when];
+    if (res.length) self.updSub.text = [NSString stringWithFormat:@"%@  ·  %@", [NSString stringWithFormat:@"Last check: %@", when], res];
+    NSString *ver = [u stringForKey:UpdKeyVer];
+    self.updTitle.text = (ver.length && VerNewer(ver, AppVersion())) ? [NSString stringWithFormat:@"Update available: %@", ver] : @"Check for app update";
+}
+- (void)checkUpd {
+    self.updSub.text = @"Checking for updates";
+    __weak SettingsVC *ws = self;
+    CheckForUpdate(^(NSString *ver, NSString *url, NSString *err) {
+        NSUserDefaults *u = NSUserDefaults.standardUserDefaults;
+        [u setDouble:NSDate.date.timeIntervalSince1970 forKey:UpdKeyChk];
+        [u setObject:(ver ?: @"") forKey:UpdKeyVer];
+        [u setObject:(ver ? [NSString stringWithFormat:@"new version %@", ver] : (err ? @"" : @"up to date")) forKey:UpdKeyRes];
+        [ws refreshUpdSub];
+        UIViewController *host = ws; if (!host) return;
+        if (ver) { [u setObject:ver forKey:UpdKeyShown]; ShowUpdateAlert(host, ver, url); return; }
+        UIAlertController *al = [UIAlertController alertControllerWithTitle:T(err ?: @"You have the latest version.") message:nil preferredStyle:UIAlertControllerStyleAlert];
+        [al addAction:[UIAlertAction actionWithTitle:T(@"OK") style:UIAlertActionStyleDefault handler:nil]];
+        [host presentViewController:al animated:YES completion:nil];
+    });
+}
+- (void)autoUpdChanged:(UISwitch *)sw { [[NSUserDefaults standardUserDefaults] setBool:sw.on forKey:UpdKeyAuto]; }
 - (void)langChanged:(UISegmentedControl *)c {
     [[NSUserDefaults standardUserDefaults] setBool:(c.selectedSegmentIndex == 1) forKey:@"arabic"];
     [[NSNotificationCenter defaultCenter] postNotificationName:NotifLang object:nil];
@@ -1594,6 +1702,25 @@ static NSArray<NSArray<NSString *> *> *DevLinks(void) {
     self.window.rootViewController = tb;
     tb.view.tintColor = Theme.accent;
     self.window.semanticContentAttribute = IsAr() ? UISemanticContentAttributeForceRightToLeft : UISemanticContentAttributeForceLeftToRight;
+}
+- (void)applicationDidBecomeActive:(UIApplication *)app {
+    NSUserDefaults *u = NSUserDefaults.standardUserDefaults;
+    if ([u objectForKey:UpdKeyAuto] && ![u boolForKey:UpdKeyAuto]) return;
+    double now = NSDate.date.timeIntervalSince1970;
+    if (now - [u doubleForKey:UpdKeyChk] < 12 * 3600) return;
+    CheckForUpdate(^(NSString *ver, NSString *url, NSString *err) {
+        if (err) return;
+        [u setDouble:NSDate.date.timeIntervalSince1970 forKey:UpdKeyChk];
+        [u setObject:(ver ?: @"") forKey:UpdKeyVer];
+        [u setObject:(ver ? [NSString stringWithFormat:@"new version %@", ver] : @"up to date") forKey:UpdKeyRes];
+        UITabBarController *tb = [self.window.rootViewController isKindOfClass:UITabBarController.class] ? (UITabBarController *)self.window.rootViewController : nil;
+        UIViewController *st = tb.viewControllers.lastObject;
+        st.tabBarItem.badgeValue = ver ? @"1" : nil;
+        if (ver && ![[u stringForKey:UpdKeyShown] isEqualToString:ver]) {
+            [u setObject:ver forKey:UpdKeyShown];
+            ShowUpdateAlert(TopVC(self.window), ver, url);
+        }
+    });
 }
 - (BOOL)application:(UIApplication *)app didFinishLaunchingWithOptions:(NSDictionary *)o {
     [[NSUserDefaults standardUserDefaults] registerDefaults:@{ PrefAppearance: @2 }];
