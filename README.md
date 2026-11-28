@@ -2,7 +2,7 @@
 
 NetScope is a network toolkit for iPhone and Android. It finds devices on your Wi-Fi network and gives you the usual diagnostic tools in one app.
 
-Current version: **1.8.2**
+Current versions: **Android 1.8.9**, **iPhone 1.8.3**
 
 ## Screenshots
 
@@ -22,11 +22,11 @@ Current version: **1.8.2**
 
 ## Install on Android
 
-Download `NetScope-android-v1.8.2.apk` from the Releases page, open it, and allow "Install unknown apps" when asked. Needs Android 8.0 or later. Later updates: Settings > Check for app update.
+Download `NetScope-android-v1.8.9.apk` from the Releases page, open it, and allow "Install unknown apps" when asked. Needs Android 8.0 or later. Later updates: Settings > Check for app update.
 
 ## Install on iOS (unsigned IPA)
 
-Download `NetScope-v1.8.2.ipa` from the Releases page. NetScope shows a notice in Settings when a newer version is out, and opens the release page. The IPA is unsigned, so you must sign it with your own Apple ID using one of the tools below.
+Download `NetScope-v1.8.3.ipa` from the Releases page. NetScope shows a notice in Settings when a newer version is out, and opens the release page. The IPA is unsigned, so you must sign it with your own Apple ID using one of the tools below.
 
 ### 3uTools (Windows)
 
@@ -54,6 +54,8 @@ Download `NetScope-v1.8.2.ipa` from the Releases page. NetScope shows a notice i
 With a free Apple ID, the signature expires after **7 days**, and the app stops opening. Re-sign and reinstall it (AltStore can refresh it automatically). A free account also allows only 3 sideloaded apps at a time. A paid Apple Developer account lasts one year.
 
 ## Build from source
+
+Source status: the iOS `main.m` in this repo is version 1.7, and `android/` is the 1.8.2-era Java source. The published builds are newer (iPhone 1.8.3, Android 1.8.9), and the changes after those source versions are not in this repo.
 
 NetScope is a single Objective-C file (`main.m`, UIKit) with an `Info.plist`. You can build it without a Mac using clang and lld with an iOS SDK:
 
