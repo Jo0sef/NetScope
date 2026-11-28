@@ -1,0 +1,1 @@
+Readable Java decompiled (jadx) from the published 1.8.9 APK. For reading only: it does not compile as is, and some methods are not decompiled. Change the smali in `../app/` or add a Java class under `../java/`.

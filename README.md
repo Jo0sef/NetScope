@@ -55,9 +55,11 @@ With a free Apple ID, the signature expires after **7 days**, and the app stops 
 
 ## Build from source
 
-Source status: the iPhone `main.m` is version 1.8.3 and `android/` is version 1.8.10 (an apktool project plus a Java class, rebuilt from the 1.8.9 APK; see `android/README.md`). The older 1.8.2 Java source is kept in `android-legacy-1.8.2/`. The signing key is not in this repo.
+Source status: `ios/` is the iPhone source (version 1.8.3). `android/` is the Android project (version 1.8.10): an apktool project plus a Java class, rebuilt from the 1.8.9 APK (see `android/README.md`), with readable decompiled Java in `android/reference/`. The older 1.8.2 Java source is kept in `android-legacy-1.8.2/`. The signing key is not in this repo.
 
-NetScope is a single Objective-C file (`main.m`, UIKit) with an `Info.plist`. You can build it without a Mac using clang and lld with an iOS SDK. `build.sh` does all of it and makes an unsigned `.ipa` (icons are in `assets/`). The manual commands are:
+Repo layout: `ios/` (source, `build.sh`, `assets/`), `android/`, `android-legacy-1.8.2/`.
+
+NetScope is a single Objective-C file (`main.m`, UIKit) with an `Info.plist`. You can build it without a Mac using clang and lld with an iOS SDK. `ios/build.sh` does all of it (run it inside `ios/`) and makes an unsigned `.ipa` (icons are in `ios/assets/`). The manual commands are:
 
 ```
 clang -target arm64-apple-ios14.0 -isysroot iPhoneOS16.5.sdk -fobjc-arc -O2 -c main.m -o main.o
