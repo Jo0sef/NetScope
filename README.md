@@ -2,7 +2,7 @@
 
 NetScope is a network toolkit for iPhone and Android. It finds devices on your Wi-Fi network and gives you the usual diagnostic tools in one app.
 
-Current versions: **Android 1.8.9**, **iPhone 1.8.3**
+Current versions: **Android 1.8.10**, **iPhone 1.8.3**
 
 ## Screenshots
 
@@ -22,7 +22,7 @@ Current versions: **Android 1.8.9**, **iPhone 1.8.3**
 
 ## Install on Android
 
-Download `NetScope-android-v1.8.9.apk` from the Releases page, open it, and allow "Install unknown apps" when asked. Needs Android 8.0 or later. Later updates: Settings > Check for app update.
+Download `NetScope-android-v1.8.10.apk` from the Releases page, open it, and allow "Install unknown apps" when asked. Needs Android 8.0 or later. Later updates: Settings > Check for app update. Coming from 1.8.9 or older? 1.8.10 uses a new app id, so it installs next to the old app. Open the new one, then uninstall the old one (the app offers to do it). Your settings start fresh.
 
 ## Install on iOS (unsigned IPA)
 
@@ -55,7 +55,7 @@ With a free Apple ID, the signature expires after **7 days**, and the app stops 
 
 ## Build from source
 
-Source status: the iOS `main.m` in this repo is version 1.8.3 (matches the published iPhone build), and `android/` is the 1.8.2-era Java source. The published Android build (1.8.9) is newer than `android/`.
+Source status: the iPhone `main.m` is version 1.8.3 and `android/` is version 1.8.10 (an apktool project plus a Java class, rebuilt from the 1.8.9 APK; see `android/README.md`). The older 1.8.2 Java source is kept in `android-legacy-1.8.2/`. The signing key is not in this repo.
 
 NetScope is a single Objective-C file (`main.m`, UIKit) with an `Info.plist`. You can build it without a Mac using clang and lld with an iOS SDK. `build.sh` does all of it and makes an unsigned `.ipa` (icons are in `assets/`). The manual commands are:
 
