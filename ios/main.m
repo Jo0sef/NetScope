@@ -1118,8 +1118,8 @@ static NSArray<NSNumber *> *ARPHosts(uint32_t self, uint32_t mask) {
             dispatch_semaphore_wait(sem2, DISPATCH_TIME_FOREVER);
             dispatch_group_async(g2, q, ^{
                 NSString *h = ReverseDNS(d.ip);
-                if (!h.length) h = MDNSName(d.ip);
-                if (!h.length) h = NBNSName(d.ip);
+                if (!h.length) { h = MDNSName(d.ip); if (h.length) markUp(d.ip); }
+                if (!h.length) { h = NBNSName(d.ip); if (h.length) markUp(d.ip); }
                 if (h.length) d.host = h;
                 { double best = -1; for (int k = 0; k < 2; k++) { double p = PingOnce(d.ip, 600, (uint16_t)(d.ip + k)); if (p >= 0 && (best < 0 || p < best)) best = p; } d.pingMs = best; if (best >= 0) markUp(d.ip); }
                 dispatch_semaphore_signal(sem2);
@@ -1141,7 +1141,11 @@ static NSArray<NSNumber *> *ARPHosts(uint32_t self, uint32_t mask) {
         [lock lock];
         for (Device *d in found.allValues) {
             if (d.isMe) { [keep addObject:d]; continue; }
-            if ([answered containsObject:@(d.ip)]) {
+            // anything that showed a sign of life in this round is kept, whatever the ARP state says:
+            // a probe reply, an open port, a ping answer, or a name that came back from it
+            BOOL evidence = [answered containsObject:@(d.ip)] || d.pingMs >= 0 || d.ports.count > 0
+                            || d.host.length > 0 || d.bonjourName.length > 0;
+            if (evidence) {
                 ever[d.ipString] = @(nowT);
                 [keep addObject:d];
             } else if (ever[d.ipString] != nil) {

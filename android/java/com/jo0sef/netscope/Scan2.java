@@ -325,9 +325,15 @@ public class Scan2 {
                 public void run() {
                     try {
                         if (d.host == null) d.host = Net.reverseDns(d.ip);
-                        if (d.host == null) d.host = Net.mdnsName(d.ip);
+                        if (d.host == null) {
+                            d.host = Net.mdnsName(d.ip);
+                            if (d.host != null) answered.add(Long.valueOf(d.ip));
+                        }
                         String[] nb = Net.nbnsInfo(d.ip);
-                        if (d.host == null && nb != null) d.host = nb[0];
+                        if (d.host == null && nb != null) {
+                            d.host = nb[0];
+                            if (d.host != null) answered.add(Long.valueOf(d.ip));
+                        }
                         if (d.mac == null && nb != null && nb.length > 1) d.mac = nb[1];
                         if (d.mac != null) d.vendor = Net.vendor(Net.appCtx, d.mac);
                         double best = -1.0d;
@@ -385,7 +391,11 @@ public class Scan2 {
                 kept.add(d);
                 continue;
             }
-            if (answered.contains(Long.valueOf(d.ip))) {
+            // anything that showed a sign of life in this round is kept, whatever the neighbour state says
+            boolean evidence = answered.contains(Long.valueOf(d.ip)) || d.ping >= 0 || !d.ports.isEmpty()
+                    || (d.host != null && d.host.length() > 0)
+                    || (d.bonjour != null && d.bonjour.length() > 0);
+            if (evidence) {
                 kept.add(d);
                 continue;
             }
