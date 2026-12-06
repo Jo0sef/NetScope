@@ -55,6 +55,7 @@ static NSDictionary *ArExact(void) {
             @"Windows PC": @"كمبيوتر ويندوز", @"Smart speaker": @"سماعة ذكية", @"Printer": @"طابعة", @"Apple TV / AirPlay": @"Apple TV / AirPlay",
             @"iPhone / iPad": @"آيفون / آيباد", @"IP camera": @"كاميرا مراقبة", @"Computer / NAS": @"كمبيوتر / NAS", @"Server / Linux": @"سيرفر / لينكس",
             @"Apple device": @"جهاز أبل", @"Web device": @"جهاز ويب", @"Unknown": @"غير معروف", @"Mac": @"ماك",
+            @"Unknown (blocks probes)": @"غير معروف (يرد على ARP فقط)", @"MAC hidden by the system": @"الماك مخفي من النظام",
             @"No open ports found in quick scan": @"لا توجد منافذ مفتوحة في الفحص السريع"
         };
     });
@@ -735,7 +736,12 @@ static NSString *ARPLine(uint32_t ip) {
     ForceARP(&ip, 1);
     usleep(350000);
     NSString *mac = ReadARPTable()[@(ip)];
-    if (mac.length) return [NSString stringWithFormat:@"ARP: present  %@", mac];
+    if (mac.length) {
+        NSString *u = [mac uppercaseString];
+        // the system hands apps a placeholder instead of other devices' hardware address
+        if ([u isEqualToString:@"02:00:00:00:00:00"] || [u isEqualToString:@"00:00:00:00:00:00"]) return @"ARP: present  MAC hidden by the system";
+        return [NSString stringWithFormat:@"ARP: present  %@", mac];
+    }
     return @"ARP: no answer - nothing at this address on this network";
 }
 
@@ -857,6 +863,7 @@ static NSDictionary<NSNumber *, NSString *> *PortNames(void) {
     uint32_t last = self.ip & 255;
     if ((last == 1 || last == 254) && ([self hasPort:80] || [self hasPort:443] || [self hasPort:53])) return @"Router";
     if ([self hasPort:80] || [self hasPort:443] || [self hasPort:8080]) return @"Web device";
+    if (self.ports.count == 0 && self.pingMs < 0 && !self.host.length && !self.bonjourName.length) return @"Unknown (blocks probes)";
     return @"Unknown";
 }
 - (NSString *)icon {
@@ -1074,6 +1081,8 @@ static NSArray<NSNumber *> *ARPHosts(uint32_t self, uint32_t mask) {
                     dispatch_semaphore_signal(sem);
                     [lock lock]; dc++; int d = dc; [lock unlock];
                     if (d % 24 == 0) prog(0.56f + 0.20f * d / (float)pn);
+                    // the neighbour table recycles entries under this many resolutions: read it as we go
+                    if (d % 100 == 0) { for (NSNumber *k in ARPHosts(self, mask)) addDev(k.unsignedIntValue, -1, nil); }
                 });
             }
             dispatch_group_wait(g, dispatch_time(DISPATCH_TIME_NOW, 7 * NSEC_PER_SEC));

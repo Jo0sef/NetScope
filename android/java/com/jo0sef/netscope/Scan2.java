@@ -111,6 +111,20 @@ public class Scan2 {
         return d;
     }
 
+    /** Read the neighbour table mid-sweep: under hundreds of resolutions the kernel recycles entries. */
+    static void arpSweep(ConcurrentHashMap<Long, Net.Dev> found, Net.Listener listener, long netStart, long mask) {
+        try {
+            for (Map.Entry<Long, String> e : Net.readArp().entrySet()) {
+                long ip = e.getKey().longValue();
+                if ((ip & mask) != netStart) continue;
+                if (badMac(e.getValue())) continue;
+                Net.Dev d = add(found, listener, ip);
+                if (d != null) d.mac = Ui2.macOrNull(e.getValue());
+            }
+        } catch (Throwable t) {
+        }
+    }
+
     static void scanAll(Context context, Net.Bonjour bonjour, Net.Listener listener) {
         long[] ln = Net.localNet();
         if (ln == null) {
@@ -141,7 +155,7 @@ public class Scan2 {
                 long ip = e.getKey().longValue();
                 if ((ip & mask) == netStart && !badMac(e.getValue())) {
                     Net.Dev d = add(found, listener, ip);
-                    if (d != null) d.mac = e.getValue();
+                    if (d != null) d.mac = Ui2.macOrNull(e.getValue());
                 }
             }
         } catch (Throwable t) {
@@ -164,6 +178,7 @@ public class Scan2 {
         final ConcurrentHashMap<Long, Net.Dev> f = found;
 
         ExecutorService pool = Executors.newFixedThreadPool(96);
+        final AtomicInteger swept = new AtomicInteger();
         for (final Long t : targets) {
             pool.submit(new Runnable() {
                 public void run() {
@@ -188,6 +203,8 @@ public class Scan2 {
                         Net.Dev d = add(f, listener, ip);
                         if (d != null && open.size() > 0) d.ports = open;
                     }
+                    // the kernel drops old neighbours under this many resolutions; read it as we go
+                    if (swept.incrementAndGet() % 100 == 0) arpSweep(f, listener, netStart, mask);
                 }
             });
         }
@@ -204,7 +221,7 @@ public class Scan2 {
                 long ip = e.getKey().longValue();
                 if ((ip & mask) == netStart && !badMac(e.getValue())) {
                     Net.Dev d = add(found, listener, ip);
-                    if (d != null) d.mac = e.getValue();
+                    if (d != null) d.mac = Ui2.macOrNull(e.getValue());
                 }
             }
         } catch (Throwable t) {

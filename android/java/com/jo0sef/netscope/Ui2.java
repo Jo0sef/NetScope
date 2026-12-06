@@ -160,4 +160,27 @@ public class Ui2 {
         String v = s.substring(i, j).trim();
         return v.length() > 0 ? v : null;
     }
+
+    /** A masked MAC is not a MAC: Android hands apps 02:00:00:00:00:00 for other devices. */
+    public static String macOrNull(String mac) {
+        if (mac == null) return null;
+        String m = mac.trim().toUpperCase(java.util.Locale.US);
+        if (m.equals("02:00:00:00:00:00") || m.equals("00:00:00:00:00:00")) return null;
+        return mac;
+    }
+
+    /** Kind for the list: a host that only answered ARP is there, it just blocks every probe. */
+    public static String kindOf(Net.Dev d) {
+        try {
+            String k = d.kind();
+            if (k != null && k.equals("Unknown") && d.ports.isEmpty() && d.ping < 0
+                    && (d.host == null || d.host.length() == 0)
+                    && (d.bonjour == null || d.bonjour.length() == 0)) {
+                return Updater.t("Unknown (blocks probes)", "\u063a\u064a\u0631 \u0645\u0639\u0631\u0648\u0641 (\u064a\u0631\u062f \u0639\u0644\u0649 ARP \u0641\u0642\u0637)");
+            }
+            return k;
+        } catch (Throwable t) {
+            return "Unknown";
+        }
+    }
 }

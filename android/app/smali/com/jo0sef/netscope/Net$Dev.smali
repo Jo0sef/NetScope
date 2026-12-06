@@ -165,7 +165,7 @@
     .locals 3
 
     .line 53
-    invoke-virtual {p0}, Lcom/jo0sef/netscope/Net$Dev;->kind()Ljava/lang/String;
+    invoke-static/range {p0 .. p0}, Lcom/jo0sef/netscope/Ui2;->kindOf(Lcom/jo0sef/netscope/Net$Dev;)Ljava/lang/String;
 
     move-result-object v0
 
@@ -1325,7 +1325,7 @@
 
     .line 73
     :cond_4
-    invoke-virtual {p0}, Lcom/jo0sef/netscope/Net$Dev;->kind()Ljava/lang/String;
+    invoke-static/range {p0 .. p0}, Lcom/jo0sef/netscope/Ui2;->kindOf(Lcom/jo0sef/netscope/Net$Dev;)Ljava/lang/String;
 
     move-result-object p1
 

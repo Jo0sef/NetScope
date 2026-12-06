@@ -966,7 +966,7 @@
 
     invoke-virtual {v3, v5}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
 
-    invoke-virtual {p1}, Lcom/jo0sef/netscope/Net$Dev;->kind()Ljava/lang/String;
+    invoke-static/range {p1 .. p1}, Lcom/jo0sef/netscope/Ui2;->kindOf(Lcom/jo0sef/netscope/Net$Dev;)Ljava/lang/String;
 
     move-result-object v6
 
@@ -1037,6 +1037,10 @@
     .line 300
     iget-object v3, p1, Lcom/jo0sef/netscope/Net$Dev;->mac:Ljava/lang/String;
 
+    invoke-static/range {v3 .. v3}, Lcom/jo0sef/netscope/Ui2;->macOrNull(Ljava/lang/String;)Ljava/lang/String;
+
+    move-result-object v3
+
     if-eqz v3, :cond_2
 
     new-instance v3, Ljava/lang/StringBuilder;
@@ -1066,6 +1070,10 @@
 
     :goto_1
     iget-object v5, p1, Lcom/jo0sef/netscope/Net$Dev;->mac:Ljava/lang/String;
+
+    invoke-static/range {v5 .. v5}, Lcom/jo0sef/netscope/Ui2;->macOrNull(Ljava/lang/String;)Ljava/lang/String;
+
+    move-result-object v5
 
     if-eqz v5, :cond_3
 
@@ -1168,7 +1176,7 @@
     goto :goto_4
 
     :cond_5
-    invoke-virtual {p1}, Lcom/jo0sef/netscope/Net$Dev;->kind()Ljava/lang/String;
+    invoke-static/range {p1 .. p1}, Lcom/jo0sef/netscope/Ui2;->kindOf(Lcom/jo0sef/netscope/Net$Dev;)Ljava/lang/String;
 
     move-result-object v5
 
@@ -3742,7 +3750,7 @@
 
     invoke-virtual {v4, v5}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
 
-    invoke-virtual/range {p1 .. p1}, Lcom/jo0sef/netscope/Net$Dev;->kind()Ljava/lang/String;
+    invoke-static/range {p1 .. p1}, Lcom/jo0sef/netscope/Ui2;->kindOf(Lcom/jo0sef/netscope/Net$Dev;)Ljava/lang/String;
 
     move-result-object v5
 
@@ -6184,7 +6192,7 @@
 
     invoke-virtual {v0, v3}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
 
-    invoke-virtual {v2}, Lcom/jo0sef/netscope/Net$Dev;->kind()Ljava/lang/String;
+    invoke-static/range {v2 .. v2}, Lcom/jo0sef/netscope/Ui2;->kindOf(Lcom/jo0sef/netscope/Net$Dev;)Ljava/lang/String;
 
     move-result-object v4
 
