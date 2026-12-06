@@ -2,7 +2,12 @@
 
 NetScope is a network toolkit for iPhone and Android. It finds devices on your Wi-Fi network and gives you the usual diagnostic tools in one app.
 
-Current versions: **Android 1.8.21**, **iPhone 1.8.15**
+## Current versions
+
+| Platform | Version | Download |
+|---|---|---|
+| iPhone | 1.8.15 | [NetScope-v1.8.15.ipa](https://github.com/Jo0sef/NetScope/releases/download/v1.8.15/NetScope-v1.8.15.ipa) |
+| Android | 1.8.21 | [NetScope-android-v1.8.21.apk](https://github.com/Jo0sef/NetScope/releases/download/v1.8.21/NetScope-android-v1.8.21.apk) |
 
 ## Screenshots
 
