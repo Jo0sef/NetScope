@@ -1,6 +1,7 @@
 package com.jo0sef.netscope;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.net.ConnectivityManager;
 import android.net.LinkProperties;
 import android.net.Network;
@@ -141,6 +142,7 @@ public class Scan2 {
         scanSelf = self;
         scanMask = mask;
         AtomicInteger counter = new AtomicInteger();
+        final Set<Long> answered = Collections.synchronizedSet(new HashSet<Long>());
 
         Net.Dev me = new Net.Dev();
         me.ip = self;
@@ -170,6 +172,7 @@ public class Scan2 {
         Set<Long> hits = discover(context, self, mask);
         for (Long ip : hits) {
             if ((ip.longValue() & mask) == netStart) add(found, listener, ip.longValue());
+            answered.add(ip);
         }
         listener.progress(0.22f);
 
@@ -202,6 +205,7 @@ public class Scan2 {
                     if (alive) {
                         Net.Dev d = add(f, listener, ip);
                         if (d != null && open.size() > 0) d.ports = open;
+                        answered.add(Long.valueOf(ip));
                     }
                     // the kernel drops old neighbours under this many resolutions; read it as we go
                     if (swept.incrementAndGet() % 100 == 0) arpSweep(f, listener, netStart, mask);
@@ -245,6 +249,7 @@ public class Scan2 {
                         if (r == 0 || r == 1) {
                             Net.Dev d = add(f, listener, ip);
                             if (d != null) d.ports = open;
+                            answered.add(Long.valueOf(ip));
                             return;
                         }
                     }
@@ -292,7 +297,10 @@ public class Scan2 {
                             double p = Net.ping(Net.ipString(d.ip), 1);
                             if (p >= 0 && (best < 0 || p < best)) best = p;
                         }
-                        if (best >= 0) d.ping = best;
+                        if (best >= 0) {
+                            d.ping = best;
+                            answered.add(Long.valueOf(d.ip));
+                        }
                     } catch (Throwable t) {
                     }
                 }
@@ -301,6 +309,40 @@ public class Scan2 {
         pool3.shutdown();
         try {
             pool3.awaitTermination(8, TimeUnit.SECONDS);
+        } catch (Throwable t) {
+        }
+
+        // A host that proved nothing this round has left: drop it. The one exception is a host that has
+        // never answered a probe at all - a Windows PC on a Public network answers ARP and nothing else -
+        // which we can only ever see through ARP, so it stays.
+        try {
+            SharedPreferences prefs = context.getSharedPreferences("netscope2", 0);
+            Map<String, ?> everMap = prefs.getAll();
+            long now = System.currentTimeMillis();
+            SharedPreferences.Editor ed = prefs.edit();
+            List<Net.Dev> kept = new ArrayList<Net.Dev>();
+            for (Net.Dev d : list) {
+                if (d.me) {
+                    kept.add(d);
+                    continue;
+                }
+                boolean up = answered.contains(Long.valueOf(d.ip));
+                Object last = everMap.get("up_" + d.ipStr());
+                long lastTs = last instanceof Long ? ((Long) last).longValue() : 0L;
+                if (up) {
+                    ed.putLong("up_" + d.ipStr(), now);
+                    kept.add(d);
+                } else if (lastTs == 0L || now - lastTs > 30L * 86400000L) {
+                    kept.add(d);
+                }
+            }
+            for (String k : everMap.keySet()) {
+                if (!k.startsWith("up_")) continue;
+                Object v = everMap.get(k);
+                if (v instanceof Long && now - ((Long) v).longValue() > 90L * 86400000L) ed.remove(k);
+            }
+            ed.apply();
+            list = kept;
         } catch (Throwable t) {
         }
 

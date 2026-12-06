@@ -75,7 +75,7 @@ static NSString *T(NSString *s) {
     NSString *hit = ArExact()[tr];
     if (hit) { NSRange r = [s rangeOfString:tr]; return [NSString stringWithFormat:@"%@%@%@", [s substringToIndex:r.location], hit, [s substringFromIndex:r.location + r.length]]; }
     if ([s hasPrefix:@"NetScope 1."]) {
-        return @"NetScope 1.8.3\nبيدوّر على الأجهزة المتصلة بالواي فاي بالـ ping وفحص المنافذ وBonjour، وبيقيس السرعة عن طريق Cloudflare. آبل مش بتسمح للتطبيقات بقراءة عناوين MAC، فنوع الجهاز بيتخمن من الاسم والمنافذ المفتوحة. كل حاجة بتشتغل على موبايلك ومفيش حاجة بتترفع.";
+        return [NSString stringWithFormat:@"NetScope %@\nبيدوّر على الأجهزة المتصلة بالواي فاي بالـ ping وفحص المنافذ وBonjour، وبيقيس السرعة عن طريق Cloudflare. آبل مش بتسمح للتطبيقات بقراءة عناوين MAC، فنوع الجهاز بيتخمن من الاسم والمنافذ المفتوحة. كل حاجة بتشتغل على موبايلك ومفيش حاجة بتترفع.", [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"1"];
     }
     if ([s containsString:@"·"] || [s hasPrefix:@"Open ports"] || [s hasPrefix:@"Last check"] || [s hasPrefix:@"Update available:"] || [s hasPrefix:@"WhatsApp username"] || [s hasPrefix:@"Download failed"] || [s hasPrefix:@"Upload failed"]) {
         NSString *o = s;
@@ -987,6 +987,8 @@ static NSArray<NSNumber *> *ARPHosts(uint32_t self, uint32_t mask) {
         uint32_t gw = DefaultGatewayIP();
         NSMutableDictionary<NSNumber *, Device *> *found = [NSMutableDictionary dictionary];
         NSLock *lock = [NSLock new];
+        NSMutableSet<NSNumber *> *answered = [NSMutableSet set];
+        void (^markUp)(uint32_t) = ^(uint32_t ip) { [lock lock]; [answered addObject:@(ip)]; [lock unlock]; };
         void (^addDev)(uint32_t, double, NSArray *) = ^(uint32_t ip, double ms, NSArray *ports) {
             if (!IsHostAddress(ip, self, mask)) return;
             [lock lock];
@@ -1012,7 +1014,7 @@ static NSArray<NSNumber *> *ARPHosts(uint32_t self, uint32_t mask) {
         DiscoveryProbes(hits, self, mask, 1500);
         for (NSNumber *k in hits) {
             uint32_t ip = k.unsignedIntValue;
-            if ((ip & mask) == (self & mask)) addDev(ip, -1, nil);
+            if ((ip & mask) == (self & mask)) { addDev(ip, -1, nil); markUp(ip); }
         }
         prog(0.22f);
 
@@ -1036,7 +1038,7 @@ static NSArray<NSNumber *> *ARPHosts(uint32_t self, uint32_t mask) {
             for (NSUInteger s = 0; s < total; s += batch) {
                 NSUInteger e = MIN(s + batch, total);
                 for (NSUInteger i = s; i < e; i++) { SendEcho(fd, targets[i].unsignedIntValue, (uint16_t)(i + 1)); usleep(2000); }
-                CollectReplies(fd, NowMs() + 500, ^(uint32_t src) { if ((src & mask) == (self & mask)) addDev(src, -1, nil); });
+                CollectReplies(fd, NowMs() + 500, ^(uint32_t src) { if ((src & mask) == (self & mask)) { addDev(src, -1, nil); markUp(src); } });
                 prog(0.22f + 0.18f * (float)e / (float)total);
             }
             close(fd);
@@ -1077,7 +1079,7 @@ static NSArray<NSNumber *> *ARPHosts(uint32_t self, uint32_t mask) {
                 dispatch_group_async(g, q, ^{
                     BOOL alive = NO;
                     NSArray *open = TCPProbe(ip, quick, 200, &alive);
-                    if (alive) addDev(ip, -1, open);
+                    if (alive) { addDev(ip, -1, open); markUp(ip); }
                     dispatch_semaphore_signal(sem);
                     [lock lock]; dc++; int d = dc; [lock unlock];
                     if (d % 24 == 0) prog(0.56f + 0.20f * d / (float)pn);
@@ -1098,7 +1100,7 @@ static NSArray<NSNumber *> *ARPHosts(uint32_t self, uint32_t mask) {
                 dispatch_group_async(g, q, ^{
                     BOOL alive = NO;
                     NSArray *open = TCPProbe(ip, full, 180, &alive);
-                    if (alive) addDev(ip, -1, open);
+                    if (alive) { addDev(ip, -1, open); markUp(ip); }
                     dispatch_semaphore_signal(sem);
                 });
             }
@@ -1121,12 +1123,34 @@ static NSArray<NSNumber *> *ARPHosts(uint32_t self, uint32_t mask) {
                 if (!h.length) h = MDNSName(d.ip);
                 if (!h.length) h = NBNSName(d.ip);
                 if (h.length) d.host = h;
-                { double best = -1; for (int k = 0; k < 2; k++) { double p = PingOnce(d.ip, 600, (uint16_t)(d.ip + k)); if (p >= 0 && (best < 0 || p < best)) best = p; } d.pingMs = best; }
+                { double best = -1; for (int k = 0; k < 2; k++) { double p = PingOnce(d.ip, 600, (uint16_t)(d.ip + k)); if (p >= 0 && (best < 0 || p < best)) best = p; } d.pingMs = best; if (best >= 0) markUp(d.ip); }
                 dispatch_semaphore_signal(sem2);
             });
         }
         dispatch_group_wait(g2, dispatch_time(DISPATCH_TIME_NOW, 6 * NSEC_PER_SEC));
-        NSArray *sorted = [devs sortedArrayUsingComparator:^NSComparisonResult(Device *a, Device *b) { return a.ip < b.ip ? NSOrderedAscending : NSOrderedDescending; }];
+        // A host that proved nothing this round has left, so it goes. The one exception is a host that has
+        // never answered a probe at all - a Windows PC on a Public network answers ARP and nothing else -
+        // which can only ever be seen through ARP, so it stays.
+        NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
+        NSMutableDictionary *ever = [[ud dictionaryForKey:@"probeHosts"] mutableCopy] ?: [NSMutableDictionary dictionary];
+        double nowT = [NSDate date].timeIntervalSince1970;
+        NSMutableArray<Device *> *keep = [NSMutableArray array];
+        [lock lock];
+        for (Device *d in found.allValues) {
+            if (d.isMe) { [keep addObject:d]; continue; }
+            BOOL up = [answered containsObject:@(d.ip)];
+            double lastT = [ever[d.ipString] doubleValue];
+            if (up) {
+                ever[d.ipString] = @(nowT);
+                [keep addObject:d];
+            } else if (lastT == 0 || nowT - lastT > 30 * 86400) {
+                [keep addObject:d];
+            }
+        }
+        [lock unlock];
+        for (NSString *k in ever.allKeys) if (nowT - [ever[k] doubleValue] > 90 * 86400) [ever removeObjectForKey:k];
+        [ud setObject:ever forKey:@"probeHosts"];
+        NSArray *sorted = [keep sortedArrayUsingComparator:^NSComparisonResult(Device *a, Device *b) { return a.ip < b.ip ? NSOrderedAscending : NSOrderedDescending; }];
         dispatch_async(dispatch_get_main_queue(), ^{ progress(1); done(sorted); });
     });
 }
@@ -1804,6 +1828,7 @@ static NSArray<NSNumber *> *ARPHosts(uint32_t self, uint32_t mask) {
 @interface ToolsVC : BaseVC
 @property(nonatomic, strong) UITextField *host;
 @property(nonatomic, strong) UITextView *out;
+@property(nonatomic, copy) NSArray<UIButton *> *btns;
 @end
 @implementation ToolsVC
 - (void)viewDidLoad {
@@ -1817,6 +1842,7 @@ static NSArray<NSNumber *> *ARPHosts(uint32_t self, uint32_t mask) {
     [self.host addTarget:self.host action:@selector(resignFirstResponder) forControlEvents:UIControlEventEditingDidEndOnExit];
     [f.content addSubview:self.host];
     UIButton *b1 = GlassButton(@"Ping", self, @selector(ping)), *b2 = GlassButton(@"DNS", self, @selector(dns)), *b3 = GlassButton(@"Ports", self, @selector(ports)), *b5 = GlassButton(@"Trace", self, @selector(trace)), *b4 = GlassButton(@"My public IP", self, @selector(pubip));
+    self.btns = @[ b1, b2, b3, b5, b4 ];
     UIStackView *r = [[UIStackView alloc] initWithArrangedSubviews:@[ b1, b2, b3, b5 ]]; r.spacing = 10; r.distribution = UIStackViewDistributionFillEqually;
     UIStackView *st = [[UIStackView alloc] initWithArrangedSubviews:@[ r, b4 ]]; st.axis = UILayoutConstraintAxisVertical; st.spacing = 10; st.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:st];
@@ -1835,6 +1861,12 @@ static NSArray<NSNumber *> *ARPHosts(uint32_t self, uint32_t mask) {
         [oc.bottomAnchor constraintEqualToAnchor:g.bottomAnchor constant:-10],
         [self.out.leadingAnchor constraintEqualToAnchor:oc.content.leadingAnchor constant:8], [self.out.trailingAnchor constraintEqualToAnchor:oc.content.trailingAnchor constant:-8],
         [self.out.topAnchor constraintEqualToAnchor:oc.content.topAnchor constant:8], [self.out.bottomAnchor constraintEqualToAnchor:oc.content.bottomAnchor constant:-8] ]];
+}
+- (void)themeChanged {
+    [super themeChanged];
+    for (UIButton *b in self.btns) b.backgroundColor = Theme.accent;
+    self.out.textColor = UIColor.labelColor;
+    [self.bg refresh];
 }
 - (void)log:(NSString *)s { dispatch_async(dispatch_get_main_queue(), ^{ self.out.text = [self.out.text stringByAppendingFormat:@"%@\n", s]; [self.out scrollRangeToVisible:NSMakeRange(self.out.text.length, 0)]; }); }
 - (NSArray<NSString *> *)resolve:(NSString *)h {
@@ -2022,7 +2054,7 @@ static NSArray<NSArray<NSString *> *> *DevLinks(void) {
     [lang addTarget:self action:@selector(langChanged:) forControlEvents:UIControlEventValueChanged];
     for (UIView *v in @[ t1, self.appearance, t2, self.accent, t3, lang ]) [g1.content addSubview:v];
     GlassView *g2 = [GlassView new]; g2.translatesAutoresizingMaskIntoConstraints = NO; [cv addSubview:g2];
-    UILabel *about = Label(@"NetScope 1.8.3\nFinds devices on your Wi-Fi using ping, TCP probes and Bonjour, and measures speed against Cloudflare. iOS does not let apps read MAC addresses, so device types are estimated from names and open ports. Everything runs on your phone, nothing is uploaded.", 13, UIFontWeightRegular, UIColor.secondaryLabelColor);
+    UILabel *about = Label([NSString stringWithFormat:@"NetScope %@\nFinds devices on your Wi-Fi using ping, TCP probes and Bonjour, and measures speed against Cloudflare. iOS does not let apps read MAC addresses, so device types are estimated from names and open ports. Everything runs on your phone, nothing is uploaded.", [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"1"], 13, UIFontWeightRegular, UIColor.secondaryLabelColor);
     about.numberOfLines = 0; [g2.content addSubview:about];
     GlassView *gU = [GlassView new]; gU.translatesAutoresizingMaskIntoConstraints = NO; [cv addSubview:gU];
     UILabel *uh = Label(@"App updates", 16, UIFontWeightSemibold, nil);
