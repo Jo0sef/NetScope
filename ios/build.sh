@@ -4,8 +4,8 @@
 # micromamba: micromamba create -p env -c conda-forge clang=17 lld llvmdev
 set -e
 SDK=${SDK:?set SDK}; CC=${CC:-clang}
-$CC -target arm64-apple-ios14.0 -isysroot "$SDK" -fobjc-arc -O2 -Wno-deprecated-declarations -c main.m -o main.o
-$CC -target arm64-apple-ios14.0 -isysroot "$SDK" -fuse-ld=lld -framework UIKit -framework Foundation -framework QuartzCore -framework CoreGraphics main.o -o NetScope
+$CC -target arm64-apple-ios14.0 -isysroot "$SDK" -Ivendor -fobjc-arc -O2 -Wno-deprecated-declarations -c main.m -o main.o
+$CC -target arm64-apple-ios14.0 -isysroot "$SDK" -fuse-ld=lld -framework UIKit -framework Foundation -framework QuartzCore -framework CoreGraphics -framework SystemConfiguration -framework CoreLocation main.o -o NetScope
 rm -rf Payload && mkdir -p Payload/NetScope.app && cp NetScope Info.plist Payload/NetScope.app/
 [ -d assets ] && cp -r assets/* Payload/NetScope.app/
 zip -qr NetScope-unsigned.ipa Payload && rm -rf Payload

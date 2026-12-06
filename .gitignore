@@ -5,3 +5,5 @@ build/
 Payload/
 *.ipa
 *.o
+android/.tools/
+ios/NetScope

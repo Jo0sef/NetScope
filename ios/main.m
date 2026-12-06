@@ -15,6 +15,11 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <errno.h>
+#include <sys/sysctl.h>
+#include <net/route.h>
+#include <net/if_dl.h>
+#import <SystemConfiguration/CaptiveNetwork.h>
+#import <CoreLocation/CoreLocation.h>
 
 #pragma mark - Helpers
 
@@ -29,7 +34,7 @@ static NSDictionary *ArExact(void) {
     dispatch_once(&once, ^{
         d = @{
             @"Devices": @"الأجهزة", @"Speed": @"السرعة", @"Tools": @"الأدوات", @"Settings": @"الإعدادات", @"Speed Test": @"اختبار السرعة",
-            @"devices online": @"جهاز متصل", @"Scan network": @"فحص الشبكة", @"Scanning…": @"جاري الفحص…", @"Scan again": @"فحص مرة أخرى",
+            @"devices online": @"جهاز متصل", @"my IP": @"عنوان جهازي ", @"Scan network": @"فحص الشبكة", @"Scanning…": @"جاري الفحص…", @"Scan again": @"فحص مرة أخرى",
             @"All": @"الكل", @"New": @"جديد", @"Slow": @"بطيء", @"Wi-Fi network": @"شبكة الواي فاي", @"Not connected to Wi-Fi": @"غير متصل بالواي فاي",
             @"YOU": @"أنت", @"ROUTER": @"راوتر", @"NEW": @"جديد",
             @"Ping": @"Ping", @"Port scan": @"فحص المنافذ", @"Rename": @"تغيير الاسم", @"Copy IP": @"نسخ العنوان",
@@ -440,6 +445,320 @@ static NSString *NBNSName(uint32_t ip) {
     return nm.length ? nm : nil;
 }
 
+#pragma mark - Passive discovery (ARP, gateway, broadcast responders)
+
+#define RT_ALIGN(a) (((a) > 0) ? (1 + (((a) - 1) | (sizeof(uint32_t) - 1))) : (int)sizeof(uint32_t))
+
+static uint32_t DefaultGatewayIP(void) {
+    uint32_t gw = 0;
+    int mib[6] = { CTL_NET, PF_ROUTE, 0, AF_INET, NET_RT_DUMP, 0 };
+    size_t need = 0;
+    if (sysctl(mib, 6, NULL, &need, NULL, 0) < 0 || need == 0) return 0;
+    char *buf = malloc(need);
+    if (!buf) return 0;
+    if (sysctl(mib, 6, buf, &need, NULL, 0) < 0) { free(buf); return 0; }
+    char *lim = buf + need;
+    for (char *p = buf; p < lim; ) {
+        struct rt_msghdr *rtm = (struct rt_msghdr *)p;
+        if (rtm->rtm_msglen == 0) break;
+        char *next = p + rtm->rtm_msglen;
+        if ((rtm->rtm_flags & RTF_GATEWAY) != 0) {
+            struct sockaddr *sa = (struct sockaddr *)(rtm + 1);
+            struct sockaddr *dst = NULL, *g = NULL;
+            for (int i = 0; i < RTAX_MAX && (char *)sa < next; i++) {
+                if (rtm->rtm_addrs & (1 << i)) {
+                    if (i == RTAX_DST) dst = sa;
+                    else if (i == RTAX_GATEWAY) g = sa;
+                    sa = (struct sockaddr *)((char *)sa + RT_ALIGN(sa->sa_len));
+                }
+            }
+            if (dst && g && dst->sa_family == AF_INET && g->sa_family == AF_INET) {
+                uint32_t d = ntohl(((struct sockaddr_in *)dst)->sin_addr.s_addr);
+                if (d == 0) { gw = ntohl(((struct sockaddr_in *)g)->sin_addr.s_addr); break; }
+            }
+        }
+        p = next;
+    }
+    free(buf);
+    return gw;
+}
+
+static NSDictionary<NSNumber *, NSString *> *ReadARPTable(void) {
+    NSMutableDictionary *out = [NSMutableDictionary dictionary];
+    int mib[6] = { CTL_NET, PF_ROUTE, 0, AF_INET, NET_RT_FLAGS, RTF_LLINFO };
+    size_t need = 0;
+    if (sysctl(mib, 6, NULL, &need, NULL, 0) < 0 || need == 0) return out;
+    char *buf = malloc(need);
+    if (!buf) return out;
+    if (sysctl(mib, 6, buf, &need, NULL, 0) < 0) { free(buf); return out; }
+    char *lim = buf + need;
+    for (char *p = buf; p < lim; ) {
+        struct rt_msghdr *rtm = (struct rt_msghdr *)p;
+        if (rtm->rtm_msglen == 0) break;
+        char *next = p + rtm->rtm_msglen;
+        struct sockaddr *sa = (struct sockaddr *)(rtm + 1);
+        struct sockaddr *dst = NULL, *g = NULL;
+        for (int i = 0; i < RTAX_MAX && (char *)sa < next; i++) {
+            if (rtm->rtm_addrs & (1 << i)) {
+                if (i == RTAX_DST) dst = sa;
+                else if (i == RTAX_GATEWAY) g = sa;
+                sa = (struct sockaddr *)((char *)sa + RT_ALIGN(sa->sa_len));
+            }
+        }
+        if (dst && dst->sa_family == AF_INET) {
+            uint32_t ip = ntohl(((struct sockaddr_in *)dst)->sin_addr.s_addr);
+            NSString *mac = nil;
+            if (g && g->sa_family == AF_LINK) {
+                const struct sockaddr_dl *sdl = (const struct sockaddr_dl *)g;
+                if (sdl->sdl_alen == 6) {
+                    const uint8_t *m = (const uint8_t *)LLADDR(sdl);
+                    mac = [NSString stringWithFormat:@"%02X:%02X:%02X:%02X:%02X:%02X", m[0], m[1], m[2], m[3], m[4], m[5]];
+                }
+            }
+            if (ip && mac.length) out[@(ip)] = mac;
+        }
+        p = next;
+    }
+    free(buf);
+    return out;
+}
+
+
+// --- items 1-3: WS-Discovery, IPv6 multicast, mDNS A records ------------------
+
+// WS-Discovery probe: how Windows PCs announce themselves to each other.
+static const char *kWSDProbe =
+    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+    "<soap:Envelope xmlns:soap=\"http://www.w3.org/2003/05/soap-envelope\""
+    " xmlns:wsa=\"http://schemas.xmlsoap.org/ws/2004/08/addressing\""
+    " xmlns:wsd=\"http://schemas.xmlsoap.org/ws/2005/04/discovery\"><soap:Header>"
+    "<wsa:To>urn:schemas-xmlsoap-org:ws:2005:04:discovery</wsa:To>"
+    "<wsa:Action>http://schemas.xmlsoap.org/ws/2005/04/discovery/Probe</wsa:Action>"
+    "<wsa:MessageID>urn:uuid:6b3f9d21-0f6c-4b6a-9d3e-6a1f2c8e77b1</wsa:MessageID>"
+    "</soap:Header><soap:Body><wsd:Probe/></soap:Body></soap:Envelope>";
+
+static size_t SkipDNSName(const uint8_t *b, size_t len, size_t pos) {
+    while (pos < len) {
+        uint8_t l = b[pos];
+        if (l == 0) return pos + 1;
+        if ((l & 0xC0) == 0xC0) return pos + 2;
+        pos += 1 + l;
+    }
+    return len;
+}
+
+// IPv4 addresses carried in mDNS A records: a host that answers only over IPv6 still tells us its v4 address.
+static void ScanARecords(const uint8_t *b, size_t len, NSMutableSet<NSNumber *> *ips) {
+    if (len < 12) return;
+    int qd = (b[4] << 8) | b[5];
+    int an = (b[6] << 8) | b[7];
+    size_t pos = 12;
+    for (int i = 0; i < qd && pos < len; i++) { pos = SkipDNSName(b, len, pos); pos += 4; }
+    for (int i = 0; i < an && pos + 10 <= len; i++) {
+        pos = SkipDNSName(b, len, pos);
+        if (pos + 10 > len) return;
+        int type = (b[pos] << 8) | b[pos + 1];
+        int rdlen = (b[pos + 8] << 8) | b[pos + 9];
+        pos += 10;
+        if (pos + rdlen > len) return;
+        if (type == 1 && rdlen == 4) {
+            uint32_t ip = ((uint32_t)b[pos] << 24) | ((uint32_t)b[pos + 1] << 16) | ((uint32_t)b[pos + 2] << 8) | (uint32_t)b[pos + 3];
+            if (ip) [ips addObject:@(ip)];
+        }
+        pos += rdlen;
+    }
+}
+
+// IPv4 addresses written as text in a reply (WS-Discovery XAddrs, SSDP LOCATION).
+static void ScanTextIPv4(const uint8_t *b, size_t len, NSMutableSet<NSNumber *> *ips) {
+    char s[2049];
+    size_t n = len < 2048 ? len : 2048;
+    memcpy(s, b, n); s[n] = 0;
+    for (size_t i = 0; i < n; i++) {
+        if (s[i] < '0' || s[i] > '9') continue;
+        if (i > 0 && s[i - 1] >= '0' && s[i - 1] <= '9') continue;
+        int part[4] = { 0, 0, 0, 0 };
+        int pi = 0; size_t q = i; BOOL ok = YES;
+        while (pi < 4) {
+            int v = 0, digits = 0;
+            while (q < n && s[q] >= '0' && s[q] <= '9' && digits < 4) { v = v * 10 + (s[q] - '0'); q++; digits++; }
+            if (!digits || v > 255) { ok = NO; break; }
+            part[pi++] = v;
+            if (pi < 4) { if (q < n && s[q] == '.') q++; else { ok = NO; break; } }
+        }
+        if (ok && pi == 4 && (q >= n || s[q] < '0' || s[q] > '9') && !(q < n && s[q] == '.')) {
+            uint32_t ip = ((uint32_t)part[0] << 24) | ((uint32_t)part[1] << 16) | ((uint32_t)part[2] << 8) | (uint32_t)part[3];
+            if (ip) [ips addObject:@(ip)];
+        }
+    }
+}
+
+static unsigned int WiFiIfIndex(void) {
+    unsigned int idx = if_nametoindex("en0");
+    if (idx) return idx;
+    struct ifaddrs *list = NULL, *p;
+    if (getifaddrs(&list) != 0) return 0;
+    for (p = list; p; p = p->ifa_next) {
+        if (!p->ifa_addr || p->ifa_addr->sa_family != AF_INET) continue;
+        if (!(p->ifa_flags & IFF_UP) || (p->ifa_flags & IFF_LOOPBACK)) continue;
+        if (strncmp(p->ifa_name, "en", 2) != 0) continue;
+        idx = if_nametoindex(p->ifa_name);
+        if (idx) break;
+    }
+    freeifaddrs(list);
+    return idx;
+}
+
+static void Send6(int fd, const void *data, size_t len, const char *group, uint16_t port) {
+    struct sockaddr_in6 a;
+    memset(&a, 0, sizeof a);
+    a.sin6_len = sizeof a;
+    a.sin6_family = AF_INET6;
+    a.sin6_port = htons(port);
+    if (inet_pton(AF_INET6, group, &a.sin6_addr) != 1) return;
+    sendto(fd, data, len, 0, (struct sockaddr *)&a, sizeof a);
+}
+
+static void DiscoveryProbes(NSMutableSet<NSNumber *> *ips, uint32_t self, uint32_t mask, double budgetMs) {
+    int fd = socket(AF_INET, SOCK_DGRAM, 0);
+    if (fd < 0) return;
+    int one = 1;
+    setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &one, sizeof one);
+    fcntl(fd, F_SETFL, O_NONBLOCK);
+    struct sockaddr_in a; memset(&a, 0, sizeof a);
+    a.sin_len = sizeof a; a.sin_family = AF_INET;
+
+    uint8_t nb[50]; memset(nb, 0, sizeof nb);
+    nb[0] = 0x4E; nb[1] = 0x42; nb[5] = 1; nb[12] = 0x20; nb[13] = 'C'; nb[14] = 'K';
+    for (int i = 0; i < 30; i++) nb[15 + i] = 'A';
+    nb[45] = 0; nb[46] = 0; nb[47] = 0x21; nb[48] = 0; nb[49] = 1;
+    a.sin_port = htons(137); a.sin_addr.s_addr = htonl(0xFFFFFFFF);
+    sendto(fd, nb, sizeof nb, 0, (struct sockaddr *)&a, sizeof a);
+    a.sin_addr.s_addr = htonl(self | ~mask);
+    sendto(fd, nb, sizeof nb, 0, (struct sockaddr *)&a, sizeof a);
+
+    const char *ssdp = "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 1\r\nST: ssdp:all\r\n\r\n";
+    a.sin_port = htons(1900); a.sin_addr.s_addr = htonl(0xEFFFFFFA);
+    sendto(fd, ssdp, strlen(ssdp), 0, (struct sockaddr *)&a, sizeof a);
+
+    // WS-Discovery: Windows answers this even with file sharing off, and it names the PC
+    size_t wlen = strlen(kWSDProbe);
+    a.sin_port = htons(3702); a.sin_addr.s_addr = htonl(0xEFFFFFFA);
+    sendto(fd, kWSDProbe, wlen, 0, (struct sockaddr *)&a, sizeof a);
+    a.sin_addr.s_addr = htonl(0xFFFFFFFF);
+    sendto(fd, kWSDProbe, wlen, 0, (struct sockaddr *)&a, sizeof a);
+    a.sin_addr.s_addr = htonl(self | ~mask);
+    sendto(fd, kWSDProbe, wlen, 0, (struct sockaddr *)&a, sizeof a);
+
+    const char *svcs[] = { "_services._dns-sd._udp.local", "_device-info._tcp.local", "_airplay._tcp.local",
+                           "_googlecast._tcp.local", "_ipp._tcp.local", "_raop._tcp.local",
+                           "_smb._tcp.local", "_workstation._tcp.local" };
+    for (int k = 0; k < 8; k++) {
+        uint8_t q[256]; memset(q, 0, 12); q[5] = 1;
+        size_t n = 12;
+        for (NSString *l in [[NSString stringWithUTF8String:svcs[k]] componentsSeparatedByString:@"."]) {
+            if (!l.length) continue;
+            q[n++] = (uint8_t)l.length; memcpy(q + n, l.UTF8String, l.length); n += l.length;
+        }
+        q[n++] = 0; q[n++] = 0; q[n++] = 12; q[n++] = 0; q[n++] = 1;
+        a.sin_port = htons(5353); a.sin_addr.s_addr = htonl(0xE00000FB);
+        sendto(fd, q, n, 0, (struct sockaddr *)&a, sizeof a);
+    }
+
+    // the same probes over IPv6 multicast: reaches hosts that drop IPv4 probes
+    int fd6 = socket(AF_INET6, SOCK_DGRAM, 0);
+    if (fd6 >= 0) {
+        unsigned int idx = WiFiIfIndex();
+        int one6 = 1;
+        setsockopt(fd6, IPPROTO_IPV6, IPV6_V6ONLY, &one6, sizeof one6);
+        if (idx) setsockopt(fd6, IPPROTO_IPV6, IPV6_MULTICAST_IF, &idx, sizeof idx);
+        setsockopt(fd6, IPPROTO_IPV6, IPV6_MULTICAST_HOPS, &one6, sizeof one6);
+        fcntl(fd6, F_SETFL, O_NONBLOCK);
+        Send6(fd6, ssdp, strlen(ssdp), "ff02::c", 1900);
+        Send6(fd6, kWSDProbe, wlen, "ff02::c", 3702);
+        for (int k = 0; k < 8; k++) {
+            uint8_t q[256]; memset(q, 0, 12); q[5] = 1;
+            size_t n = 12;
+            for (NSString *l in [[NSString stringWithUTF8String:svcs[k]] componentsSeparatedByString:@"."]) {
+                if (!l.length) continue;
+                q[n++] = (uint8_t)l.length; memcpy(q + n, l.UTF8String, l.length); n += l.length;
+            }
+            q[n++] = 0; q[n++] = 0; q[n++] = 12; q[n++] = 0; q[n++] = 1;
+            Send6(fd6, q, n, "ff02::fb", 5353);
+        }
+    }
+
+    double end = NowMs() + budgetMs;
+    while (1) {
+        int left = (int)(end - NowMs());
+        if (left <= 0) break;
+        struct pollfd pf[2] = { { fd, POLLIN, 0 }, { fd6, POLLIN, 0 } };
+        int nf = (fd6 >= 0) ? 2 : 1;
+        if (poll(pf, nf, left) <= 0) break;
+        uint8_t buf[2048];
+        if (pf[0].revents & POLLIN) {
+            struct sockaddr_in from; socklen_t fl = sizeof from;
+            ssize_t r = recvfrom(fd, buf, sizeof buf, 0, (struct sockaddr *)&from, &fl);
+            if (r > 0) {
+                uint32_t ip = ntohl(from.sin_addr.s_addr);
+                if (ip) [ips addObject:@(ip)];
+                ScanARecords(buf, (size_t)r, ips);
+                ScanTextIPv4(buf, (size_t)r, ips);
+            }
+        }
+        if (nf == 2 && (pf[1].revents & POLLIN)) {
+            struct sockaddr_in6 from6; socklen_t fl6 = sizeof from6;
+            ssize_t r = recvfrom(fd6, buf, sizeof buf, 0, (struct sockaddr *)&from6, &fl6);
+            if (r > 0) {
+                ScanARecords(buf, (size_t)r, ips);
+                ScanTextIPv4(buf, (size_t)r, ips);
+            }
+        }
+    }
+    if (fd6 >= 0) close(fd6);
+    close(fd);
+}
+
+static void ForceARP(const uint32_t *ips, size_t count) {
+    if (!count) return;
+    int fd = socket(AF_INET, SOCK_DGRAM, 0);
+    if (fd < 0) return;
+    struct sockaddr_in a; memset(&a, 0, sizeof a);
+    a.sin_len = sizeof a; a.sin_family = AF_INET; a.sin_port = htons(9);
+    uint8_t b = 0;
+    for (size_t i = 0; i < count; i++) { a.sin_addr.s_addr = htonl(ips[i]); sendto(fd, &b, 1, 0, (struct sockaddr *)&a, sizeof a); }
+    close(fd);
+}
+
+static NSString *CurrentSSID(void) {
+    NSArray *ifs = (__bridge_transfer NSArray *)CNCopySupportedInterfaces();
+    for (NSString *ifn in ifs) {
+        NSDictionary *info = (__bridge_transfer NSDictionary *)CNCopyCurrentNetworkInfo((__bridge CFStringRef)ifn);
+        NSString *ssid = info[(__bridge NSString *)kCNNetworkInfoKeySSID];
+        if (ssid.length) return ssid;
+    }
+    return nil;
+}
+
+@interface NetLoc : NSObject <CLLocationManagerDelegate>
+@property(nonatomic, strong) CLLocationManager *mgr;
++ (instancetype)shared;
+- (void)askIfNeeded;
+@end
+@implementation NetLoc
++ (instancetype)shared {
+    static NetLoc *s; static dispatch_once_t o;
+    dispatch_once(&o, ^{ s = [NetLoc new]; s.mgr = [CLLocationManager new]; s.mgr.delegate = s; });
+    return s;
+}
+- (void)askIfNeeded {
+    if (self.mgr.authorizationStatus == kCLAuthorizationStatusNotDetermined) [self.mgr requestWhenInUseAuthorization];
+}
+- (void)locationManagerDidChangeAuthorization:(CLLocationManager *)m {
+    [[NSNotificationCenter defaultCenter] postNotificationName:@"NetScopeLocChanged" object:nil];
+}
+@end
+
 static void Traceroute(uint32_t target, void (^line)(NSString *)) {
     for (int ttl = 1; ttl <= 20; ttl++) {
         int fd = OpenICMP();
@@ -591,69 +910,172 @@ static NSDictionary<NSNumber *, NSString *> *PortNames(void) {
 @interface Scanner : NSObject
 + (void)scanWithProgress:(void (^)(float))progress device:(void (^)(Device *))deviceCB done:(void (^)(NSArray<Device *> *))done;
 @end
+
+static BOOL IsHostAddress(uint32_t ip, uint32_t self, uint32_t mask) {
+    if (ip == 0 || ip == self || ip == 0xFFFFFFFFu) return NO;
+    uint32_t hostBits = ~mask;
+    uint32_t host = ip & hostBits;
+    if (host == 0 || host == hostBits) return NO;
+    if ((ip & 0xF0000000u) == 0xE0000000u) return NO;
+    if ((ip & 0xFF000000u) == 0x7F000000u) return NO;
+    if ((ip & 0xFFFF0000u) == 0xA9FE0000u) return NO;
+    if ((ip & 0xF0000000u) == 0xF0000000u) return NO;
+    if ((ip & 0xFF000000u) == 0) return NO;
+    return YES;
+}
+
+static BOOL IsBadMac(NSString *mac) {
+    if (!mac.length) return NO;
+    NSString *m = [mac uppercaseString];
+    return [m isEqualToString:@"FF:FF:FF:FF:FF:FF"] || [m hasPrefix:@"01:00:5E"] || [m hasPrefix:@"33:33"];
+}
+
+static NSArray<NSNumber *> *ARPHosts(uint32_t self, uint32_t mask) {
+    NSMutableArray *out = [NSMutableArray array];
+    NSDictionary *arp = ReadARPTable();
+    for (NSNumber *k in arp) {
+        uint32_t ip = k.unsignedIntValue;
+        if ((ip & mask) != (self & mask)) continue;
+        if (IsBadMac(arp[k])) continue;
+        if (!IsHostAddress(ip, self, mask)) continue;
+        [out addObject:k];
+    }
+    return out;
+}
+
 @implementation Scanner
 + (void)scanWithProgress:(void (^)(float))progress device:(void (^)(Device *))deviceCB done:(void (^)(NSArray<Device *> *))done {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         struct rlimit rl = { 4096, 4096 }; setrlimit(RLIMIT_NOFILE, &rl);
         LocalNet ln;
         if (!GetLocalNet(&ln)) { dispatch_async(dispatch_get_main_queue(), ^{ done(@[]); }); return; }
-        uint32_t mask = ln.mask;
-        if (mask < 0xFFFFFC00) mask = 0xFFFFFF00;
-        uint32_t base = ln.ip & mask, count = ~mask;
+        uint32_t self = ln.ip, mask = ln.mask;
+        if (mask == 0 || mask == 0xFFFFFFFF) mask = 0xFFFFFF00;
+        uint32_t gw = DefaultGatewayIP();
         NSMutableDictionary<NSNumber *, Device *> *found = [NSMutableDictionary dictionary];
         NSLock *lock = [NSLock new];
         void (^addDev)(uint32_t, double, NSArray *) = ^(uint32_t ip, double ms, NSArray *ports) {
+            if (!IsHostAddress(ip, self, mask)) return;
             [lock lock];
             Device *d = found[@(ip)]; BOOL fresh = NO;
-            if (!d) { d = [Device new]; d.ip = ip; d.isMe = (ip == ln.ip); found[@(ip)] = d; fresh = YES; }
+            if (!d) { d = [Device new]; d.ip = ip; found[@(ip)] = d; fresh = YES; }
             if (ms >= 0 && (d.pingMs < 0 || ms < d.pingMs)) d.pingMs = ms;
             if (ports.count) d.ports = ports;
             [lock unlock];
             if (fresh) dispatch_async(dispatch_get_main_queue(), ^{ deviceCB(d); });
         };
-        addDev(ln.ip, 0, @[]);
-        // Stage 1: ICMP sweep (2 rounds)
+        void (^prog)(float) = ^(float f) { dispatch_async(dispatch_get_main_queue(), ^{ progress(f); }); };
+        Device *me = [Device new]; me.ip = self; me.isMe = YES; me.pingMs = 0;
+        [found setObject:me forKey:@(self)];
+        dispatch_async(dispatch_get_main_queue(), ^{ deviceCB(me); });
+
+        // 1. ARP cache: every host this phone has talked to recently, firewalled or not
+        for (NSNumber *k in ARPHosts(self, mask)) addDev(k.unsignedIntValue, -1, nil);
+        if (gw) addDev(gw, -1, nil);
+        prog(0.10f);
+
+        // 2. one packet each to the whole subnet: anything that answers is a live device
+        NSMutableSet<NSNumber *> *hits = [NSMutableSet set];
+        DiscoveryProbes(hits, self, mask, 1500);
+        for (NSNumber *k in hits) {
+            uint32_t ip = k.unsignedIntValue;
+            if ((ip & mask) == (self & mask)) addDev(ip, -1, nil);
+        }
+        prog(0.22f);
+
+        // 3. targets: own /24 (or the real subnet when it is narrower) plus the gateway's /24
+        int prefix = 0; { uint32_t m = mask; while (m & 0x80000000) { prefix++; m <<= 1; } }
+        uint32_t base = self & 0xFFFFFF00, count = 255;
+        if (prefix >= 24 && prefix <= 30) { base = self & mask; count = ~mask; }
+        NSMutableArray<NSNumber *> *targets = [NSMutableArray array];
+        for (uint32_t i = 1; i < count && targets.count < 512; i++) { uint32_t ip = base + i; if (ip != self) [targets addObject:@(ip)]; }
+        if (gw) {
+            uint32_t gbase = gw & 0xFFFFFF00;
+            if (gbase != base) { for (uint32_t i = 1; i < 255 && targets.count < 512; i++) [targets addObject:@(gbase + i)]; }
+            else if (![targets containsObject:@(gw)]) [targets addObject:@(gw)];
+        }
+        NSUInteger total = targets.count;
+
+        // 4. paced ICMP sweep in small batches (a single 254-packet blast loses replies)
         int fd = OpenICMP();
-        if (fd >= 0) {
-            for (int round = 0; round < 2; round++) {
-                double *sendT = calloc(count + 2, sizeof(double));
-                for (uint32_t i = 1; i < count; i++) { sendT[i] = NowMs(); SendEcho(fd, base + i, (uint16_t)i); usleep(1500); }
-                double deadline = NowMs() + 1200;
-                CollectReplies(fd, deadline, ^(uint32_t src) {
-                    if ((src & mask) != base) return;
-                    uint32_t i = src - base; if (i >= count) return;
-                    addDev(src, -1, nil);
-                });
-                free(sendT);
-                dispatch_async(dispatch_get_main_queue(), ^{ progress(round == 0 ? 0.15f : 0.3f); });
+        if (fd >= 0 && total) {
+            NSUInteger batch = 64;
+            for (NSUInteger s = 0; s < total; s += batch) {
+                NSUInteger e = MIN(s + batch, total);
+                for (NSUInteger i = s; i < e; i++) { SendEcho(fd, targets[i].unsignedIntValue, (uint16_t)(i + 1)); usleep(2000); }
+                CollectReplies(fd, NowMs() + 500, ^(uint32_t src) { if ((src & mask) == (self & mask)) addDev(src, -1, nil); });
+                prog(0.22f + 0.18f * (float)e / (float)total);
             }
             close(fd);
         }
-        // Stage 2: TCP probe every host (finds hosts that block ping + open ports)
-        NSArray *ports = @[ @80, @443, @62078, @22, @53, @445, @139, @7000, @8008, @8009, @8080, @9100, @631, @554, @548, @5000 ];
-        dispatch_group_t g = dispatch_group_create();
-        dispatch_semaphore_t sem = dispatch_semaphore_create(24);
-        dispatch_queue_t q = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
-        __block int doneCount = 0;
-        for (uint32_t i = 1; i < count; i++) {
-            uint32_t ip = base + i;
-            if (ip == ln.ip) { doneCount++; continue; }
-            dispatch_semaphore_wait(sem, DISPATCH_TIME_FOREVER);
-            dispatch_group_async(g, q, ^{
-                BOOL alive = NO;
-                double t0 = NowMs();
-                NSArray *open = TCPProbe(ip, ports, 700, &alive);
-                double ms = NowMs() - t0;
-                [lock lock]; BOOL known = found[@(ip)] != nil; [lock unlock];
-                if (alive || known) addDev(ip, alive && ms < 600 ? -1 : -1, open);
-                dispatch_semaphore_signal(sem);
-                [lock lock]; doneCount++; int dc = doneCount; [lock unlock];
-                if (dc % 8 == 0) dispatch_async(dispatch_get_main_queue(), ^{ progress(0.3f + 0.6f * dc / (float)count); });
-            });
+
+        // 5. force ARP for everything still unknown, then read the cache again
+        NSMutableArray<NSNumber *> *left = [NSMutableArray array];
+        for (NSNumber *t in targets) { [lock lock]; BOOL known = found[t] != nil; [lock unlock]; if (!known) [left addObject:t]; }
+        if (left.count) {
+            uint32_t *arr = malloc(sizeof(uint32_t) * left.count);
+            if (arr) {
+                for (NSUInteger i = 0; i < left.count; i++) arr[i] = left[i].unsignedIntValue;
+                ForceARP(arr, left.count);
+                free(arr);
+                usleep(400000);
+                for (NSNumber *k in ReadARPTable().allKeys) {
+                    uint32_t ip = k.unsignedIntValue;
+                    if ((ip & mask) == (self & mask)) addDev(ip, -1, nil);
+                }
+            }
         }
-        dispatch_group_wait(g, dispatch_time(DISPATCH_TIME_NOW, 25 * NSEC_PER_SEC));
-        // Stage 3: names + latency for found hosts
-        NSArray *devs; [lock lock]; devs = found.allValues; [lock unlock];
+        prog(0.56f);
+
+        // 6. TCP pass for whatever still answered nothing: "refused" also means alive
+        // Windows ports go first: a PC with file sharing off still answers 445/135/3389 or refuses them
+        NSArray *quick = @[ @445, @139, @135, @3389, @5357, @80, @443, @62078 ];
+        NSArray *full = @[ @80, @443, @62078, @22, @53, @445, @139, @135, @3389, @5357, @7000, @8008, @8009, @8080, @9100, @631, @554, @548, @5000 ];
+        dispatch_queue_t q = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
+        NSMutableArray<NSNumber *> *pass1 = [NSMutableArray array];
+        for (NSNumber *t in targets) { [lock lock]; BOOL known = found[t] != nil; [lock unlock]; if (!known) [pass1 addObject:t]; }
+        if (pass1.count) {
+            dispatch_group_t g = dispatch_group_create();
+            dispatch_semaphore_t sem = dispatch_semaphore_create(96);
+            __block int dc = 0; int pn = (int)pass1.count;
+            for (NSNumber *t in pass1) {
+                uint32_t ip = t.unsignedIntValue;
+                dispatch_semaphore_wait(sem, DISPATCH_TIME_FOREVER);
+                dispatch_group_async(g, q, ^{
+                    BOOL alive = NO;
+                    NSArray *open = TCPProbe(ip, quick, 200, &alive);
+                    if (alive) addDev(ip, -1, open);
+                    dispatch_semaphore_signal(sem);
+                    [lock lock]; dc++; int d = dc; [lock unlock];
+                    if (d % 24 == 0) prog(0.56f + 0.20f * d / (float)pn);
+                });
+            }
+            dispatch_group_wait(g, dispatch_time(DISPATCH_TIME_NOW, 7 * NSEC_PER_SEC));
+        }
+        NSMutableArray<NSNumber *> *pass2 = [NSMutableArray array];
+        for (NSNumber *t in targets) { [lock lock]; BOOL known = found[t] != nil; [lock unlock]; if (!known) [pass2 addObject:t]; }
+        if (pass2.count) {
+            dispatch_group_t g = dispatch_group_create();
+            dispatch_semaphore_t sem = dispatch_semaphore_create(96);
+            for (NSNumber *t in pass2) {
+                uint32_t ip = t.unsignedIntValue;
+                dispatch_semaphore_wait(sem, DISPATCH_TIME_FOREVER);
+                dispatch_group_async(g, q, ^{
+                    BOOL alive = NO;
+                    NSArray *open = TCPProbe(ip, full, 180, &alive);
+                    if (alive) addDev(ip, -1, open);
+                    dispatch_semaphore_signal(sem);
+                });
+            }
+            dispatch_group_wait(g, dispatch_time(DISPATCH_TIME_NOW, 8 * NSEC_PER_SEC));
+        }
+
+        // 7. last ARP read: the TCP pass resolved ARP for every live host it touched
+        for (NSNumber *k in ARPHosts(self, mask)) addDev(k.unsignedIntValue, -1, nil);
+        prog(0.85f);
+
+        // 8. names and latency for what we found
+        NSArray<Device *> *devs; [lock lock]; devs = found.allValues; [lock unlock];
         dispatch_group_t g2 = dispatch_group_create();
         dispatch_semaphore_t sem2 = dispatch_semaphore_create(12);
         for (Device *d in devs) {
@@ -668,7 +1090,7 @@ static NSDictionary<NSNumber *, NSString *> *PortNames(void) {
                 dispatch_semaphore_signal(sem2);
             });
         }
-        dispatch_group_wait(g2, dispatch_time(DISPATCH_TIME_NOW, 14 * NSEC_PER_SEC));
+        dispatch_group_wait(g2, dispatch_time(DISPATCH_TIME_NOW, 6 * NSEC_PER_SEC));
         NSArray *sorted = [devs sortedArrayUsingComparator:^NSComparisonResult(Device *a, Device *b) { return a.ip < b.ip ? NSOrderedAscending : NSOrderedDescending; }];
         dispatch_async(dispatch_get_main_queue(), ^{ progress(1); done(sorted); });
     });
@@ -738,7 +1160,7 @@ static NSDictionary<NSNumber *, NSString *> *PortNames(void) {
 @property(nonatomic, strong) UITableView *table;
 @property(nonatomic, strong) NSMutableArray<Device *> *devices;
 @property(nonatomic, strong) UIProgressView *progress;
-@property(nonatomic, strong) UILabel *netLabel, *countLabel;
+@property(nonatomic, strong) UILabel *netLabel, *countLabel, *onlineLabel;
 @property(nonatomic, strong) UIButton *scanBtn;
 @property(nonatomic, strong) UISegmentedControl *filter;
 @property(nonatomic) BOOL scanning, didAuto;
@@ -749,14 +1171,14 @@ static NSDictionary<NSNumber *, NSString *> *PortNames(void) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title = @"Devices";
-    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAction target:self action:@selector(shareList)];
     self.devices = [NSMutableArray array];
     GlassView *head = [GlassView new]; head.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:head];
     self.netLabel = Label(@"Wi-Fi network", 15, UIFontWeightMedium, nil);
     self.netLabel.numberOfLines = 2;
     self.countLabel = Label(@"0", 44, UIFontWeightBold, Theme.accent);
-    UILabel *cl = Label(@"devices online", 13, UIFontWeightRegular, UIColor.secondaryLabelColor);
+    UILabel *cl = Label(T(@"devices online"), 13, UIFontWeightRegular, UIColor.secondaryLabelColor);
+    self.onlineLabel = cl; cl.adjustsFontSizeToFitWidth = YES; cl.minimumScaleFactor = 0.7;
     self.scanBtn = GlassButton(@"Scan network", self, @selector(scan));
     self.progress = [[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleBar];
     self.progress.translatesAutoresizingMaskIntoConstraints = NO; self.progress.progressTintColor = Theme.accent; self.progress.alpha = 0;
@@ -791,14 +1213,23 @@ static NSDictionary<NSNumber *, NSString *> *PortNames(void) {
         [self.filter.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-16],
         [self.table.topAnchor constraintEqualToAnchor:self.filter.bottomAnchor constant:6], [self.table.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [self.table.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor], [self.table.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor] ]];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(updateNet) name:@"NetScopeLocChanged" object:nil];
     [self updateNet];
 }
 - (void)themeChanged { [super themeChanged]; self.scanBtn.backgroundColor = Theme.accent; self.countLabel.textColor = Theme.accent; self.progress.progressTintColor = Theme.accent; [self.table reloadData]; }
 - (void)viewDidAppear:(BOOL)a { [super viewDidAppear:a]; if (!self.didAuto) { self.didAuto = YES; [self scan]; } }
 - (void)updateNet {
     LocalNet ln;
-    if (GetLocalNet(&ln)) self.netLabel.text = [NSString stringWithFormat:@"Wi-Fi  ·  my IP %@  ·  subnet %@", IPString(ln.ip), IPString(ln.mask)];
-    else self.netLabel.text = @"Not connected to Wi-Fi";
+    if (!GetLocalNet(&ln)) { self.netLabel.text = T(@"Not connected to Wi-Fi"); return; }
+    int prefix = 0; uint32_t m = ln.mask; while (m & 0x80000000) { prefix++; m <<= 1; }
+    NSString *name = CurrentSSID();
+    if (name.length) {
+        self.onlineLabel.text = [NSString stringWithFormat:@"%@  ·  %@", T(@"devices online"), name];
+        self.netLabel.text = [NSString stringWithFormat:@"%@%@/%d", T(@"my IP"), IPString(ln.ip), prefix];
+    } else {
+        self.onlineLabel.text = T(@"devices online");
+        self.netLabel.text = [NSString stringWithFormat:@"%@  ·  %@%@/%d", T(@"Wi-Fi"), T(@"my IP"), IPString(ln.ip), prefix];
+    }
 }
 - (NSArray<Device *> *)visible {
     NSMutableArray *r = [NSMutableArray array];
@@ -1729,6 +2160,7 @@ static NSArray<NSArray<NSString *> *> *DevLinks(void) {
     [self buildRootSelecting:0];
     [self.window makeKeyAndVisible];
     [Theme applyAppearance];
+    [[NetLoc shared] askIfNeeded];
     [[NSNotificationCenter defaultCenter] addObserverForName:NotifTheme object:nil queue:nil usingBlock:^(NSNotification *n) { self.window.tintColor = Theme.accent; self.window.rootViewController.view.tintColor = Theme.accent; }];
     [[NSNotificationCenter defaultCenter] addObserverForName:NotifLang object:nil queue:nil usingBlock:^(NSNotification *n) {
         dispatch_async(dispatch_get_main_queue(), ^{ [self buildRootSelecting:3]; [Theme applyAppearance]; });

@@ -1323,7 +1323,10 @@
 
     move-result v1
 
-    const-string v2, "devices online"
+    invoke-static {v6}, Lcom/jo0sef/netscope/Ui2;->onlineLabel(Landroid/content/Context;)Ljava/lang/String;
+
+    move-result-object v2
+
 
     const/high16 v3, 0x41500000    # 13.0f
 
@@ -1332,6 +1335,8 @@
     invoke-static {v6, v2, v3, v4, v1}, Lcom/jo0sef/netscope/UI;->text(Landroid/content/Context;Ljava/lang/String;FZI)Landroid/widget/TextView;
 
     move-result-object v1
+
+    invoke-static {v1}, Lcom/jo0sef/netscope/Ui2;->setOnlineLabel(Landroid/widget/TextView;)V
 
     .line 194
     invoke-static {}, Lcom/jo0sef/netscope/UI;->fg()I
@@ -1644,7 +1649,6 @@
     invoke-virtual {v1, v2}, Landroid/widget/FrameLayout$LayoutParams;->setMarginEnd(I)V
 
     .line 217
-    invoke-virtual {v7, v0, v1}, Landroid/widget/FrameLayout;->addView(Landroid/view/View;Landroid/view/ViewGroup$LayoutParams;)V
 
     .line 218
     invoke-virtual/range {p0 .. p0}, Lcom/jo0sef/netscope/MainActivity;->updateNet()V
@@ -7059,7 +7063,7 @@
 
     invoke-direct {v2, p0, v0}, Lcom/jo0sef/netscope/MainActivity$1;-><init>(Lcom/jo0sef/netscope/MainActivity;Ljava/util/Set;)V
 
-    invoke-static {p0, v1, v2}, Lcom/jo0sef/netscope/Net;->scan(Landroid/content/Context;Lcom/jo0sef/netscope/Net$Bonjour;Lcom/jo0sef/netscope/Net$Listener;)V
+    invoke-static {p0, v1, v2}, Lcom/jo0sef/netscope/Scan2;->scan(Landroid/content/Context;Lcom/jo0sef/netscope/Net$Bonjour;Lcom/jo0sef/netscope/Net$Listener;)V
 
     return-void
 .end method
@@ -7824,116 +7828,20 @@
 .end method
 
 .method updateNet()V
-    .locals 6
+    .locals 2
 
-    .line 223
     iget-object v0, p0, Lcom/jo0sef/netscope/MainActivity;->devNet:Landroid/widget/TextView;
 
     if-nez v0, :cond_0
 
     return-void
 
-    .line 224
     :cond_0
-    invoke-static {}, Lcom/jo0sef/netscope/Net;->localNet()[J
-
-    move-result-object v0
-
-    .line 225
-    invoke-virtual {p0}, Lcom/jo0sef/netscope/MainActivity;->ssid()Ljava/lang/String;
-
-    move-result-object v1
-
-    if-nez v0, :cond_1
-
-    .line 226
-    iget-object v0, p0, Lcom/jo0sef/netscope/MainActivity;->devNet:Landroid/widget/TextView;
-
-    const-string v1, "Not connected to Wi-Fi"
-
-    invoke-static {v1}, Lcom/jo0sef/netscope/I18n;->t(Ljava/lang/String;)Ljava/lang/String;
+    invoke-static {p0}, Lcom/jo0sef/netscope/Ui2;->netLine(Landroid/app/Activity;)Ljava/lang/String;
 
     move-result-object v1
 
     invoke-virtual {v0, v1}, Landroid/widget/TextView;->setText(Ljava/lang/CharSequence;)V
-
-    return-void
-
-    .line 227
-    :cond_1
-    iget-object v2, p0, Lcom/jo0sef/netscope/MainActivity;->devNet:Landroid/widget/TextView;
-
-    new-instance v3, Ljava/lang/StringBuilder;
-
-    invoke-direct {v3}, Ljava/lang/StringBuilder;-><init>()V
-
-    const-string v4, "Wi-Fi"
-
-    invoke-static {v4}, Lcom/jo0sef/netscope/I18n;->t(Ljava/lang/String;)Ljava/lang/String;
-
-    move-result-object v4
-
-    invoke-virtual {v3, v4}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-
-    if-eqz v1, :cond_2
-
-    new-instance v4, Ljava/lang/StringBuilder;
-
-    const-string v5, " "
-
-    invoke-direct {v4, v5}, Ljava/lang/StringBuilder;-><init>(Ljava/lang/String;)V
-
-    invoke-virtual {v4, v1}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-
-    invoke-virtual {v4}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
-
-    move-result-object v1
-
-    goto :goto_0
-
-    :cond_2
-    const-string v1, ""
-
-    :goto_0
-    invoke-virtual {v3, v1}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-
-    const-string v1, "  \u00b7  "
-
-    invoke-virtual {v3, v1}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-
-    const-string v1, "My IP "
-
-    invoke-static {v1}, Lcom/jo0sef/netscope/I18n;->t(Ljava/lang/String;)Ljava/lang/String;
-
-    move-result-object v1
-
-    invoke-virtual {v3, v1}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-
-    const/4 v1, 0x0
-
-    aget-wide v4, v0, v1
-
-    invoke-static {v4, v5}, Lcom/jo0sef/netscope/Net;->ipString(J)Ljava/lang/String;
-
-    move-result-object v1
-
-    invoke-virtual {v3, v1}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-
-    const-string v1, "/"
-
-    invoke-virtual {v3, v1}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-
-    const/4 v1, 0x1
-
-    aget-wide v4, v0, v1
-
-    invoke-virtual {v3, v4, v5}, Ljava/lang/StringBuilder;->append(J)Ljava/lang/StringBuilder;
-
-    invoke-virtual {v3}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
-
-    move-result-object v0
-
-    invoke-virtual {v2, v0}, Landroid/widget/TextView;->setText(Ljava/lang/CharSequence;)V
 
     return-void
 .end method
