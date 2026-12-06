@@ -220,7 +220,7 @@ static UIButton *GlassButton(NSString *title, id target, SEL sel) {
     [b setTitle:title forState:UIControlStateNormal];
     b.titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
     [b setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-    b.backgroundColor = Theme.accent;
+    b.backgroundColor = Theme.accent; b.accessibilityIdentifier = @"accentBtn";
     b.layer.cornerRadius = 16; b.layer.cornerCurve = kCACornerCurveContinuous;
     [b addTarget:target action:sel forControlEvents:UIControlEventTouchUpInside];
     [b.heightAnchor constraintEqualToConstant:46].active = YES;
@@ -240,7 +240,20 @@ static UIButton *GlassButton(NSString *title, id target, SEL sel) {
     [self.view insertSubview:self.bg atIndex:0];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(themeChanged) name:NotifTheme object:nil];
 }
-- (void)themeChanged { self.view.tintColor = Theme.accent; }
+static void RecolorTree(UIView *v) {
+    UIColor *a = Theme.accent;
+    for (UIView *x in v.subviews) {
+        if ([x isKindOfClass:UIButton.class] && [x.accessibilityIdentifier isEqualToString:@"accentBtn"]) x.backgroundColor = a;
+        else if ([x isKindOfClass:UILabel.class] && [x.accessibilityIdentifier isEqualToString:@"accentLbl"]) ((UILabel *)x).textColor = a;
+        else if ([x isKindOfClass:UISwitch.class]) ((UISwitch *)x).onTintColor = a;
+        else if ([x isKindOfClass:UISegmentedControl.class]) { x.tintColor = a; ((UISegmentedControl *)x).selectedSegmentTintColor = a; }
+        else if ([x isKindOfClass:UIProgressView.class]) ((UIProgressView *)x).progressTintColor = a;
+        else if ([x isKindOfClass:UIImageView.class] && [x.accessibilityIdentifier isEqualToString:@"accentImg"]) x.tintColor = a;
+        RecolorTree(x);
+    }
+}
+- (void)themeChanged { self.view.tintColor = Theme.accent; RecolorTree(self.view); }
+- (void)viewWillAppear:(BOOL)animated { [super viewWillAppear:animated]; [self themeChanged]; }
 @end
 
 #pragma mark - Networking core
@@ -1242,7 +1255,7 @@ static NSArray<NSNumber *> *ARPHosts(uint32_t self, uint32_t mask) {
     [self.view addSubview:head];
     self.netLabel = Label(@"Wi-Fi network", 15, UIFontWeightMedium, nil);
     self.netLabel.numberOfLines = 2;
-    self.countLabel = Label(@"0", 44, UIFontWeightBold, Theme.accent);
+    self.countLabel = Label(@"0", 44, UIFontWeightBold, Theme.accent); self.countLabel.accessibilityIdentifier = @"accentLbl";
     UILabel *cl = Label(T(@"devices online"), 13, UIFontWeightRegular, UIColor.secondaryLabelColor);
     self.onlineLabel = cl; cl.adjustsFontSizeToFitWidth = YES; cl.minimumScaleFactor = 0.7;
     self.scanBtn = GlassButton(@"Scan network", self, @selector(scan));
@@ -2064,7 +2077,7 @@ static NSArray<NSArray<NSString *> *> *DevLinks(void) {
     about.numberOfLines = 0; [g2.content addSubview:about];
     GlassView *gU = [GlassView new]; gU.translatesAutoresizingMaskIntoConstraints = NO; [cv addSubview:gU];
     UILabel *uh = Label(@"App updates", 16, UIFontWeightSemibold, nil);
-    self.updTitle = Label(@"Check for app update", 15, UIFontWeightMedium, Theme.accent);
+    self.updTitle = Label(@"Check for app update", 15, UIFontWeightMedium, Theme.accent); self.updTitle.accessibilityIdentifier = @"accentLbl";
     self.updSub = Label(@"", 12, UIFontWeightRegular, UIColor.secondaryLabelColor); self.updSub.numberOfLines = 0;
     UIButton *chk = [UIButton buttonWithType:UIButtonTypeCustom]; chk.translatesAutoresizingMaskIntoConstraints = NO;
     [chk addTarget:self action:@selector(checkUpd) forControlEvents:UIControlEventTouchUpInside];
