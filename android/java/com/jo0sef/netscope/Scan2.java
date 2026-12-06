@@ -393,7 +393,6 @@ public class Scan2 {
             }
             // anything that showed a sign of life in this round is kept, whatever the neighbour state says
             boolean evidence = answered.contains(Long.valueOf(d.ip)) || d.ping >= 0 || !d.ports.isEmpty()
-                    || (d.host != null && d.host.length() > 0)
                     || (d.bonjour != null && d.bonjour.length() > 0);
             if (evidence) {
                 kept.add(d);

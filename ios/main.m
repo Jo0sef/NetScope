@@ -1139,37 +1139,20 @@ static NSArray<NSNumber *> *ARPHosts(uint32_t self, uint32_t mask) {
             });
         }
         dispatch_group_wait(g2, dispatch_time(DISPATCH_TIME_NOW, 6 * NSEC_PER_SEC));
-        // Verify every host in this round. Three cases:
-        //  1. it answered one of our probes -> it is there, and we remember it as a device that answers;
-        //  2. it has answered before and is silent now -> it has left, so it goes at once;
-        //  3. it has never answered any probe (a host that answers ARP and nothing else) -> keep it while
-        //     the kernel still holds an ARP entry for it. iOS gives an app no way to force a fresh ARP
-        //     request, so such a device can linger for the entry's lifetime (about 20 minutes) after it
-        //     leaves; every device that answers anything at all is exact in both directions.
-        NSDictionary<NSNumber *, NSString *> *arpNow = ReadARPTable();
-        NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
-        NSMutableDictionary *ever = [[ud dictionaryForKey:@"probeHosts"] mutableCopy] ?: [NSMutableDictionary dictionary];
-        double nowT = [NSDate date].timeIntervalSince1970;
+        // Verify every host in this round. A host is kept only if it showed evidence in this scan:
+        // a probe reply (ICMP, TCP open or refused, mDNS, SSDP, NetBIOS, WS-Discovery), an open port,
+        // or a name that came back from it. There is no ARP exception: iOS gives an app no way to tell
+        // a host that is still there but answers nothing from one that has left (the kernel keeps an ARP
+        // row for a departed host), so a host that answered nothing this round is dropped on this scan.
         NSMutableArray<Device *> *keep = [NSMutableArray array];
         [lock lock];
         for (Device *d in found.allValues) {
             if (d.isMe) { [keep addObject:d]; continue; }
-            // anything that showed a sign of life in this round is kept, whatever the ARP state says:
-            // a probe reply, an open port, a ping answer, or a name that came back from it
             BOOL evidence = [answered containsObject:@(d.ip)] || d.pingMs >= 0 || d.ports.count > 0
-                            || d.host.length > 0 || d.bonjourName.length > 0;
-            if (evidence) {
-                ever[d.ipString] = @(nowT);
-                [keep addObject:d];
-            } else if (ever[d.ipString] != nil) {
-                // answered in an earlier scan, silent now: it has left
-            } else if (arpNow[@(d.ip)].length) {
-                [keep addObject:d];
-            }
+                            || d.bonjourName.length > 0;
+            if (evidence) [keep addObject:d];
         }
         [lock unlock];
-        for (NSString *k in ever.allKeys) if (nowT - [ever[k] doubleValue] > 30 * 86400) [ever removeObjectForKey:k];
-        [ud setObject:ever forKey:@"probeHosts"];
         NSArray *sorted = [keep sortedArrayUsingComparator:^NSComparisonResult(Device *a, Device *b) { return a.ip < b.ip ? NSOrderedAscending : NSOrderedDescending; }];
         dispatch_async(dispatch_get_main_queue(), ^{ progress(1); done(sorted); });
     });
