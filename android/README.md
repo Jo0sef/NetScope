@@ -1,6 +1,6 @@
 # NetScope for Android
 
-Package `com.jo0sef.netscope2`, version 1.8.10 (code 15). Rebuilt from the published 1.8.9 APK (apktool project in `app/`) because the original source and signing key were lost.
+Package `com.jo0sef.netscope2`, version 1.8.21 (code 26). Rebuilt from the published 1.8.9 APK (apktool project in `app/`) because the original source and signing key were lost.
 
 - `app/`: apktool project (manifest, res, assets, smali). Smali class names keep the old package `com.jo0sef.netscope`; only the manifest package and the file provider authority changed to `com.jo0sef.netscope2`, so it installs next to the old app.
 - `java/com/jo0sef/netscope/OldNotice.java`: one-time dialog (English or Arabic, follows the app language) asking the user to uninstall the old `com.jo0sef.netscope`. Called at the end of `MainActivity.onCreate`.

@@ -2,7 +2,7 @@
 
 NetScope is a network toolkit for iPhone and Android. It finds devices on your Wi-Fi network and gives you the usual diagnostic tools in one app.
 
-Current versions: **Android 1.8.10**, **iPhone 1.8.3**
+Current versions: **Android 1.8.21**, **iPhone 1.8.15**
 
 ## Screenshots
 
@@ -22,11 +22,11 @@ Current versions: **Android 1.8.10**, **iPhone 1.8.3**
 
 ## Install on Android
 
-Download `NetScope-android-v1.8.10.apk` from the Releases page, open it, and allow "Install unknown apps" when asked. Needs Android 8.0 or later. Later updates: Settings > Check for app update. Coming from 1.8.9 or older? 1.8.10 uses a new app id, so it installs next to the old app. Open the new one, then uninstall the old one (the app offers to do it). Your settings start fresh.
+Download `NetScope-android-v1.8.21.apk` from the Releases page, open it, and allow "Install unknown apps" when asked. Needs Android 8.0 or later. Later updates: Settings > Check for app update. Coming from 1.8.9 or older? 1.8.10 uses a new app id, so it installs next to the old app. Open the new one, then uninstall the old one (the app offers to do it). Your settings start fresh.
 
 ## Install on iOS (unsigned IPA)
 
-Download `NetScope-v1.8.3.ipa` from the Releases page. NetScope shows a notice in Settings when a newer version is out, and opens the release page. The IPA is unsigned, so you must sign it with your own Apple ID using one of the tools below.
+Download `NetScope-v1.8.15.ipa` from the Releases page. NetScope shows a notice in Settings when a newer version is out, and opens the release page. The IPA is unsigned, so you must sign it with your own Apple ID using one of the tools below.
 
 ### 3uTools (Windows)
 
@@ -55,7 +55,7 @@ With a free Apple ID, the signature expires after **7 days**, and the app stops 
 
 ## Build from source
 
-Source status: `ios/` is the iPhone source (version 1.8.3). `android/` is the Android project (version 1.8.10): an apktool project plus a Java class, rebuilt from the 1.8.9 APK (see `android/README.md`), with readable decompiled Java in `android/reference/`. The older 1.8.2 Java source is kept in `android-legacy-1.8.2/`. The signing key is not in this repo.
+Source status: `ios/` is the iPhone source (version 1.8.15). `android/` is the Android project (version 1.8.21): an apktool project plus a Java class, rebuilt from the 1.8.9 APK (see `android/README.md`), with readable decompiled Java in `android/reference/`. The older 1.8.2 Java source is kept in `android-legacy-1.8.2/`. The signing key is not in this repo.
 
 Repo layout: `ios/` (source, `build.sh`, `assets/`), `android/`, `android-legacy-1.8.2/`.
 
