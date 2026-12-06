@@ -1131,6 +1131,27 @@ static NSArray<NSNumber *> *ARPHosts(uint32_t self, uint32_t mask) {
         // A host that proved nothing this round has left, so it goes. The one exception is a host that has
         // never answered a probe at all - a Windows PC on a Public network answers ARP and nothing else -
         // which can only ever be seen through ARP, so it stays.
+        // Force one packet at every silent address, give the kernel a moment, then read the ARP table
+        // again: a host whose entry is gone after that has left, and a host that is still there keeps
+        // its entry (a Windows PC on a Public profile answers ARP and nothing else).
+        NSMutableDictionary<NSNumber *, NSString *> *fresh = nil;
+        {
+            NSMutableArray<NSNumber *> *silent = [NSMutableArray array];
+            [lock lock];
+            for (Device *d in found.allValues) if (!d.isMe && ![answered containsObject:@(d.ip)]) [silent addObject:@(d.ip)];
+            [lock unlock];
+            if (silent.count) {
+                uint32_t *arr = malloc(sizeof(uint32_t) * silent.count);
+                if (arr) {
+                    for (NSUInteger i = 0; i < silent.count; i++) arr[i] = silent[i].unsignedIntValue;
+                    ForceARP(arr, silent.count);
+                    free(arr);
+                    usleep(1500000);
+                    fresh = [ReadARPTable() mutableCopy];
+                }
+            }
+        }
+
         NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
         NSMutableDictionary *ever = [[ud dictionaryForKey:@"probeHosts"] mutableCopy] ?: [NSMutableDictionary dictionary];
         double nowT = [NSDate date].timeIntervalSince1970;
@@ -1143,6 +1164,9 @@ static NSArray<NSNumber *> *ARPHosts(uint32_t self, uint32_t mask) {
             if (up) {
                 ever[d.ipString] = @(nowT);
                 [keep addObject:d];
+            } else if (fresh) {
+                // the entry survived the forced resolution, so the host answered ARP just now
+                if (fresh[@(d.ip)].length) [keep addObject:d];
             } else if (lastT == 0 || nowT - lastT > 30 * 86400) {
                 [keep addObject:d];
             }

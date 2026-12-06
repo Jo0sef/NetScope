@@ -126,6 +126,44 @@ public class Scan2 {
         }
     }
 
+    /**
+     * Neighbour state per address, from the kernel: REACHABLE means the host answered ARP just now,
+     * FAILED / INCOMPLETE means it did not. This is what tells a departed host from a silent one.
+     */
+    static Map<Long, String> neighStates() {
+        Map<Long, String> out = new java.util.HashMap<Long, String>();
+        String[][] cmds = { { "ip", "-4", "neigh", "show" }, { "/system/bin/ip", "neigh" } };
+        for (String[] c : cmds) {
+            try {
+                Process p = new ProcessBuilder(c).redirectErrorStream(true).start();
+                java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(p.getInputStream()));
+                String line;
+                while ((line = r.readLine()) != null) {
+                    String[] t = line.trim().split("\\s+");
+                    if (t.length < 3) continue;
+                    if (t[0].indexOf('.') <= 0) continue;
+                    long ip = Net.ipLong(t[0]);
+                    if (ip == 0) continue;
+                    String state = "";
+                    for (String tok : t) {
+                        String u = tok.toUpperCase(java.util.Locale.US);
+                        if (u.equals("REACHABLE") || u.equals("STALE") || u.equals("DELAY") || u.equals("PROBE")
+                                || u.equals("FAILED") || u.equals("INCOMPLETE") || u.equals("PERMANENT") || u.equals("NOARP")) {
+                            state = u;
+                            break;
+                        }
+                    }
+                    if (state.length() > 0) out.put(Long.valueOf(ip), state);
+                }
+                r.close();
+                p.waitFor();
+                if (!out.isEmpty()) return out;
+            } catch (Throwable t) {
+            }
+        }
+        return out;
+    }
+
     static void scanAll(Context context, Net.Bonjour bonjour, Net.Listener listener) {
         long[] ln = Net.localNet();
         if (ln == null) {
@@ -312,9 +350,32 @@ public class Scan2 {
         } catch (Throwable t) {
         }
 
-        // A host that proved nothing this round has left: drop it. The one exception is a host that has
-        // never answered a probe at all - a Windows PC on a Public network answers ARP and nothing else -
-        // which we can only ever see through ARP, so it stays.
+        // A host that proved nothing this round has left - unless it still answers ARP. Force one packet
+        // at every silent address, wait for the kernel's neighbour probes to settle, then read the state:
+        // REACHABLE means it is there (a Windows PC on a Public profile answers ARP and nothing else),
+        // FAILED or INCOMPLETE means it has gone.
+        Map<Long, String> states = null;
+        try {
+            List<Net.Dev> silent = new ArrayList<Net.Dev>();
+            for (Net.Dev d : list) {
+                if (!d.me && !answered.contains(Long.valueOf(d.ip))) silent.add(d);
+            }
+            if (!silent.isEmpty()) {
+                DatagramSocket kick = new DatagramSocket();
+                for (Net.Dev d : silent) {
+                    try {
+                        kick.send(new DatagramPacket(new byte[1], 1, InetAddress.getByName(d.ipStr()), 9));
+                    } catch (Throwable t) {
+                    }
+                }
+                kick.close();
+                Thread.sleep(5000);
+                Map<Long, String> st = neighStates();
+                if (!st.isEmpty()) states = st;
+            }
+        } catch (Throwable t) {
+        }
+
         try {
             SharedPreferences prefs = context.getSharedPreferences("netscope2", 0);
             Map<String, ?> everMap = prefs.getAll();
@@ -332,7 +393,12 @@ public class Scan2 {
                 if (up) {
                     ed.putLong("up_" + d.ipStr(), now);
                     kept.add(d);
+                } else if (states != null) {
+                    String st = states.get(Long.valueOf(d.ip));
+                    boolean alive = st != null && !st.equals("FAILED") && !st.equals("INCOMPLETE");
+                    if (alive) kept.add(d);
                 } else if (lastTs == 0L || now - lastTs > 30L * 86400000L) {
+                    // no neighbour table to ask: fall back to "has it ever answered a probe"
                     kept.add(d);
                 }
             }
