@@ -376,41 +376,23 @@ public class Scan2 {
         } catch (Throwable t) {
         }
 
-        try {
-            SharedPreferences prefs = context.getSharedPreferences("netscope2", 0);
-            Map<String, ?> everMap = prefs.getAll();
-            long now = System.currentTimeMillis();
-            SharedPreferences.Editor ed = prefs.edit();
-            List<Net.Dev> kept = new ArrayList<Net.Dev>();
-            for (Net.Dev d : list) {
-                if (d.me) {
-                    kept.add(d);
-                    continue;
-                }
-                boolean up = answered.contains(Long.valueOf(d.ip));
-                Object last = everMap.get("up_" + d.ipStr());
-                long lastTs = last instanceof Long ? ((Long) last).longValue() : 0L;
-                if (up) {
-                    ed.putLong("up_" + d.ipStr(), now);
-                    kept.add(d);
-                } else if (states != null) {
-                    String st = states.get(Long.valueOf(d.ip));
-                    boolean alive = st != null && !st.equals("FAILED") && !st.equals("INCOMPLETE");
-                    if (alive) kept.add(d);
-                } else if (lastTs == 0L || now - lastTs > 30L * 86400000L) {
-                    // no neighbour table to ask: fall back to "has it ever answered a probe"
-                    kept.add(d);
-                }
+        // Strict: keep only what was confirmed alive in this round. Either the host answered one of our
+        // probes, or the kernel asked it again after our packet and it answered (a neighbour state that is
+        // not FAILED/INCOMPLETE). Anything unconfirmed has gone and is dropped from the list and the count.
+        List<Net.Dev> kept = new ArrayList<Net.Dev>();
+        for (Net.Dev d : list) {
+            if (d.me) {
+                kept.add(d);
+                continue;
             }
-            for (String k : everMap.keySet()) {
-                if (!k.startsWith("up_")) continue;
-                Object v = everMap.get(k);
-                if (v instanceof Long && now - ((Long) v).longValue() > 90L * 86400000L) ed.remove(k);
+            if (answered.contains(Long.valueOf(d.ip))) {
+                kept.add(d);
+                continue;
             }
-            ed.apply();
-            list = kept;
-        } catch (Throwable t) {
+            String st = states == null ? null : states.get(Long.valueOf(d.ip));
+            if (st != null && !st.equals("FAILED") && !st.equals("INCOMPLETE")) kept.add(d);
         }
+        list = kept;
 
         Collections.sort(list, new Comparator<Net.Dev>() {
             public int compare(Net.Dev a, Net.Dev b) {

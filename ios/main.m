@@ -55,7 +55,6 @@ static NSDictionary *ArExact(void) {
             @"Windows PC": @"كمبيوتر ويندوز", @"Smart speaker": @"سماعة ذكية", @"Printer": @"طابعة", @"Apple TV / AirPlay": @"Apple TV / AirPlay",
             @"iPhone / iPad": @"آيفون / آيباد", @"IP camera": @"كاميرا مراقبة", @"Computer / NAS": @"كمبيوتر / NAS", @"Server / Linux": @"سيرفر / لينكس",
             @"Apple device": @"جهاز أبل", @"Web device": @"جهاز ويب", @"Unknown": @"غير معروف", @"Mac": @"ماك",
-            @"Unknown (blocks probes)": @"غير معروف (يرد على ARP فقط)", @"MAC hidden by the system": @"الماك مخفي من النظام",
             @"No open ports found in quick scan": @"لا توجد منافذ مفتوحة في الفحص السريع"
         };
     });
@@ -739,7 +738,7 @@ static NSString *ARPLine(uint32_t ip) {
     if (mac.length) {
         NSString *u = [mac uppercaseString];
         // the system hands apps a placeholder instead of other devices' hardware address
-        if ([u isEqualToString:@"02:00:00:00:00:00"] || [u isEqualToString:@"00:00:00:00:00:00"]) return @"ARP: present  MAC hidden by the system";
+        if ([u isEqualToString:@"02:00:00:00:00:00"] || [u isEqualToString:@"00:00:00:00:00:00"]) return @"ARP: present";
         return [NSString stringWithFormat:@"ARP: present  %@", mac];
     }
     return @"ARP: no answer - nothing at this address on this network";
@@ -863,7 +862,6 @@ static NSDictionary<NSNumber *, NSString *> *PortNames(void) {
     uint32_t last = self.ip & 255;
     if ((last == 1 || last == 254) && ([self hasPort:80] || [self hasPort:443] || [self hasPort:53])) return @"Router";
     if ([self hasPort:80] || [self hasPort:443] || [self hasPort:8080]) return @"Web device";
-    if (self.ports.count == 0 && self.pingMs < 0 && !self.host.length && !self.bonjourName.length) return @"Unknown (blocks probes)";
     return @"Unknown";
 }
 - (NSString *)icon {
@@ -1128,30 +1126,14 @@ static NSArray<NSNumber *> *ARPHosts(uint32_t self, uint32_t mask) {
             });
         }
         dispatch_group_wait(g2, dispatch_time(DISPATCH_TIME_NOW, 6 * NSEC_PER_SEC));
-        // A host that proved nothing this round has left, so it goes. The one exception is a host that has
-        // never answered a probe at all - a Windows PC on a Public network answers ARP and nothing else -
-        // which can only ever be seen through ARP, so it stays.
-        // Force one packet at every silent address, give the kernel a moment, then read the ARP table
-        // again: a host whose entry is gone after that has left, and a host that is still there keeps
-        // its entry (a Windows PC on a Public profile answers ARP and nothing else).
-        NSMutableDictionary<NSNumber *, NSString *> *fresh = nil;
-        {
-            NSMutableArray<NSNumber *> *silent = [NSMutableArray array];
-            [lock lock];
-            for (Device *d in found.allValues) if (!d.isMe && ![answered containsObject:@(d.ip)]) [silent addObject:@(d.ip)];
-            [lock unlock];
-            if (silent.count) {
-                uint32_t *arr = malloc(sizeof(uint32_t) * silent.count);
-                if (arr) {
-                    for (NSUInteger i = 0; i < silent.count; i++) arr[i] = silent[i].unsignedIntValue;
-                    ForceARP(arr, silent.count);
-                    free(arr);
-                    usleep(1500000);
-                    fresh = [ReadARPTable() mutableCopy];
-                }
-            }
-        }
-
+        // Verify every host in this round. Three cases:
+        //  1. it answered one of our probes -> it is there, and we remember it as a device that answers;
+        //  2. it has answered before and is silent now -> it has left, so it goes at once;
+        //  3. it has never answered any probe (a host that answers ARP and nothing else) -> keep it while
+        //     the kernel still holds an ARP entry for it. iOS gives an app no way to force a fresh ARP
+        //     request, so such a device can linger for the entry's lifetime (about 20 minutes) after it
+        //     leaves; every device that answers anything at all is exact in both directions.
+        NSDictionary<NSNumber *, NSString *> *arpNow = ReadARPTable();
         NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
         NSMutableDictionary *ever = [[ud dictionaryForKey:@"probeHosts"] mutableCopy] ?: [NSMutableDictionary dictionary];
         double nowT = [NSDate date].timeIntervalSince1970;
@@ -1159,20 +1141,17 @@ static NSArray<NSNumber *> *ARPHosts(uint32_t self, uint32_t mask) {
         [lock lock];
         for (Device *d in found.allValues) {
             if (d.isMe) { [keep addObject:d]; continue; }
-            BOOL up = [answered containsObject:@(d.ip)];
-            double lastT = [ever[d.ipString] doubleValue];
-            if (up) {
+            if ([answered containsObject:@(d.ip)]) {
                 ever[d.ipString] = @(nowT);
                 [keep addObject:d];
-            } else if (fresh) {
-                // the entry survived the forced resolution, so the host answered ARP just now
-                if (fresh[@(d.ip)].length) [keep addObject:d];
-            } else if (lastT == 0 || nowT - lastT > 30 * 86400) {
+            } else if (ever[d.ipString] != nil) {
+                // answered in an earlier scan, silent now: it has left
+            } else if (arpNow[@(d.ip)].length) {
                 [keep addObject:d];
             }
         }
         [lock unlock];
-        for (NSString *k in ever.allKeys) if (nowT - [ever[k] doubleValue] > 90 * 86400) [ever removeObjectForKey:k];
+        for (NSString *k in ever.allKeys) if (nowT - [ever[k] doubleValue] > 30 * 86400) [ever removeObjectForKey:k];
         [ud setObject:ever forKey:@"probeHosts"];
         NSArray *sorted = [keep sortedArrayUsingComparator:^NSComparisonResult(Device *a, Device *b) { return a.ip < b.ip ? NSOrderedAscending : NSOrderedDescending; }];
         dispatch_async(dispatch_get_main_queue(), ^{ progress(1); done(sorted); });
@@ -1753,7 +1732,6 @@ static NSArray<NSNumber *> *ARPHosts(uint32_t self, uint32_t mask) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title = @"Speed Test";
-    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAction target:self action:@selector(shareResult)];
     UIScrollView *sv = [UIScrollView new]; sv.translatesAutoresizingMaskIntoConstraints = NO; sv.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever; sv.contentInset = UIEdgeInsetsMake(0, 0, 110, 0); sv.verticalScrollIndicatorInsets = UIEdgeInsetsMake(0, 0, 60, 0); sv.alwaysBounceVertical = YES; [self.view addSubview:sv];
     UIView *cv = [UIView new]; cv.translatesAutoresizingMaskIntoConstraints = NO; [sv addSubview:cv];
     GlassView *gc = [GlassView new]; gc.translatesAutoresizingMaskIntoConstraints = NO;

@@ -169,16 +169,10 @@ public class Ui2 {
         return mac;
     }
 
-    /** Kind for the list: a host that only answered ARP is there, it just blocks every probe. */
+    /** Kind for the list. Plain: a device we cannot identify is "Unknown", nothing else. */
     public static String kindOf(Net.Dev d) {
         try {
-            String k = d.kind();
-            if (k != null && k.equals("Unknown") && d.ports.isEmpty() && d.ping < 0
-                    && (d.host == null || d.host.length() == 0)
-                    && (d.bonjour == null || d.bonjour.length() == 0)) {
-                return Updater.t("Unknown (blocks probes)", "\u063a\u064a\u0631 \u0645\u0639\u0631\u0648\u0641 (\u064a\u0631\u062f \u0639\u0644\u0649 ARP \u0641\u0642\u0637)");
-            }
-            return k;
+            return d.kind();
         } catch (Throwable t) {
             return "Unknown";
         }
