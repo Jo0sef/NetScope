@@ -2646,6 +2646,8 @@
 .method synthetic lambda$tool$23$com-jo0sef-netscope-MainActivity(ILjava/lang/String;Landroid/widget/TextView;)V
     .locals 20
 
+    invoke-static/range {p0 .. p3}, Lcom/jo0sef/netscope/Ui2;->preCheck(Landroid/content/Context;ILjava/lang/String;Landroid/widget/TextView;)V
+
     .line 0
     move-object/from16 v1, p0
 

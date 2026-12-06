@@ -730,6 +730,32 @@ static void ForceARP(const uint32_t *ips, size_t count) {
     close(fd);
 }
 
+// One ARP resolution for a single address, then a straight verdict: is anything there?
+static NSString *ARPLine(uint32_t ip) {
+    ForceARP(&ip, 1);
+    usleep(350000);
+    NSString *mac = ReadARPTable()[@(ip)];
+    if (mac.length) return [NSString stringWithFormat:@"ARP: present  %@", mac];
+    return @"ARP: no answer - nothing at this address on this network";
+}
+
+// One unicast WS-Discovery probe: does this exact address answer as a Windows-style host?
+static NSString *WSDCheck(uint32_t ip) {
+    NSData *r = UDPExchange(ip, 3702, (const uint8_t *)kWSDProbe, strlen(kWSDProbe), 700);
+    if (!r) return @"WS-Discovery: no answer";
+    NSString *s = [[NSString alloc] initWithData:r encoding:NSUTF8StringEncoding];
+    if (!s.length) return @"WS-Discovery: answered";
+    for (NSString *tag in @[ @"d:XAddrs", @"XAddrs" ]) {
+        NSString *o = [NSString stringWithFormat:@"<%@>", tag], *c = [NSString stringWithFormat:@"</%@>", tag];
+        NSRange ra = [s rangeOfString:o], rb = [s rangeOfString:c];
+        if (ra.location != NSNotFound && rb.location != NSNotFound && rb.location > NSMaxRange(ra)) {
+            NSString *v = [[s substringWithRange:NSMakeRange(NSMaxRange(ra), rb.location - NSMaxRange(ra))] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+            if (v.length) return [NSString stringWithFormat:@"WS-Discovery: answered  %@", v];
+        }
+    }
+    return @"WS-Discovery: answered";
+}
+
 static NSString *CurrentSSID(void) {
     NSArray *ifs = (__bridge_transfer NSArray *)CNCopySupportedInterfaces();
     for (NSString *ifn in ifs) {
@@ -1820,6 +1846,8 @@ static NSArray<NSNumber *> *ARPHosts(uint32_t self, uint32_t mask) {
         if (!ips.count) { [self log:@"Could not resolve host."]; return; }
         uint32_t ip = IPFromString(ips[0]);
         [self log:[NSString stringWithFormat:@"PING %@ (%@)", h, ips[0]]];
+        [self log:ARPLine(ip)];
+        [self log:WSDCheck(ip)];
         int ok = 0; double sum = 0;
         for (int i = 1; i <= 6; i++) {
             double ms = PingOnce(ip, 1500, i);

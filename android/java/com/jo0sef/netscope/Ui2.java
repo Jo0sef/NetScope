@@ -8,6 +8,12 @@ import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.widget.TextView;
 
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.util.Map;
+
 /**
  * Header text for the Devices screen: the Wi-Fi network name next to the device count,
  * and the "my IP / prefix" line under it.
@@ -65,5 +71,93 @@ public class Ui2 {
         } catch (Throwable t) {
             return null;
         }
+    }
+
+    /**
+     * Extra verdict in front of the Ping tool: is the address in the ARP table, and does it
+     * answer WS-Discovery. A typed IP then tells us whether the host is on this segment at all.
+     */
+    public static void preCheck(Context ctx, int tool, String host, final TextView out) {
+        if (tool != 0 || out == null || host == null) return;
+        final String h = host.trim();
+        if (h.length() == 0) return;
+        try {
+            long ip = 0;
+            try {
+                InetAddress a = InetAddress.getByName(h);
+                if (a instanceof Inet4Address) ip = Net.ipLong(a.getHostAddress());
+            } catch (Throwable t) {
+            }
+            if (ip == 0) return;
+            // force one ARP resolution first, or a host nobody has talked to yet reads as absent
+            try {
+                DatagramSocket d = new DatagramSocket();
+                d.send(new DatagramPacket(new byte[1], 1, InetAddress.getByName(Net.ipString(ip)), 9));
+                d.close();
+                Thread.sleep(350);
+            } catch (Throwable t) {
+            }
+            String mac = null;
+            try {
+                Map<Long, String> arp = Net.readArp();
+                if (arp != null) mac = arp.get(Long.valueOf(ip));
+            } catch (Throwable t) {
+            }
+            final String l1 = (mac != null && mac.length() > 0)
+                    ? "ARP: present  " + mac
+                    : "ARP: no answer - nothing at this address on this network";
+            final String l2 = wsd(ip);
+            out.post(new Runnable() {
+                public void run() {
+                    out.append(l1 + "\n" + l2 + "\n\n");
+                }
+            });
+        } catch (Throwable t) {
+        }
+    }
+
+    /** One unicast WS-Discovery probe, so a typed address gets a straight answer. */
+    static String wsd(long ip) {
+        DatagramSocket s = null;
+        try {
+            s = new DatagramSocket();
+            s.setSoTimeout(700);
+            byte[] p = Scan2.WSD_PROBE.getBytes("UTF-8");
+            InetAddress a = InetAddress.getByName(Net.ipString(ip));
+            s.send(new DatagramPacket(p, p.length, a, 3702));
+            byte[] buf = new byte[2048];
+            long end = System.currentTimeMillis() + 700;
+            while (System.currentTimeMillis() < end) {
+                DatagramPacket r = new DatagramPacket(buf, buf.length);
+                s.receive(r);
+                if (!a.equals(r.getAddress())) continue;
+                String txt = new String(r.getData(), 0, r.getLength(), "UTF-8");
+                String host = between(txt, "<d:XAddrs>", "</d:XAddrs>");
+                if (host == null) host = between(txt, "<XAddrs>", "</XAddrs>");
+                return host != null ? "WS-Discovery: answered  " + host : "WS-Discovery: answered";
+            }
+            return "WS-Discovery: no answer";
+        } catch (java.net.PortUnreachableException pe) {
+            return "WS-Discovery: port closed - the host is alive";
+        } catch (Throwable t) {
+            return "WS-Discovery: no answer";
+        } finally {
+            if (s != null) {
+                try {
+                    s.close();
+                } catch (Throwable t) {
+                }
+            }
+        }
+    }
+
+    static String between(String s, String a, String b) {
+        int i = s.indexOf(a);
+        if (i < 0) return null;
+        i += a.length();
+        int j = s.indexOf(b, i);
+        if (j < 0) return null;
+        String v = s.substring(i, j).trim();
+        return v.length() > 0 ? v : null;
     }
 }
